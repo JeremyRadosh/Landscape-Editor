@@ -309,9 +309,10 @@ function openStyleEditor(h, win) {
     assert(editBtn && editBtn.type === 'button' && editBtn.text === 'Edit...', 'Edit... button expected on River Style');
     assert(delBtn && delBtn.type === 'button' && delBtn.image === 'demolish' && delBtn.isDisabled === true,
         'Trash Delete button must be disabled for built-in styles');
-    assert.equal(win.tabs.length, 2);
+    assert.equal(win.tabs.length, 3);
     assert.equal(win.tabs[0].image, 'water');
-    assert.deepEqual(JSON.parse(JSON.stringify(win.tabs[1].image)), { frameBase: 5367, frameCount: 8, frameDuration: 4 });
+    assert.equal(win.tabs[1].image, 'map_gen_land');
+    assert.deepEqual(JSON.parse(JSON.stringify(win.tabs[2].image)), { frameBase: 5367, frameCount: 8, frameDuration: 4 });
     assert.equal(win.tabIndex, 0);
 
     // Four flat 1-level groupboxes on River tab
@@ -371,7 +372,7 @@ function openStyleEditor(h, win) {
 
     // Switch to Info tab natively (no close/reopen) and verify layout
     const openBeforeTab = h.getOpenCount();
-    win.tabIndex = 1;
+    win.tabIndex = 2;
     assert.equal(h.getOpenCount(), openBeforeTab, 'Native tab switch must not reopen the window');
     assert.equal(win.height, 293, 'Info tab must resize height to 293');
     const infoGroups = win.widgets.filter(w => w.type === 'groupbox');

@@ -155,7 +155,7 @@ function bootPlugin(src, env, sandboxExtras) {
     assert.equal(riverWin.width, 340, 'Main window width should be compact 340px');
     assert.equal(riverWin.height, 450, 'River tab height should be streamlined 450px after moving style editor to popup');
     assert.equal(riverWin.findWidget('statusLabel'), null, 'Main window must not render cramped statusLabel widget');
-    assert(Array.isArray(riverWin.tabs) && riverWin.tabs.length === 2, 'Main window must use 2 native OpenRCT2 tabs');
+    assert(Array.isArray(riverWin.tabs) && riverWin.tabs.length === 3, 'Main window must use 3 native OpenRCT2 tabs');
     for (const removed of ['Save Test Data', 'Load Test Data', 'Save Log']) {
         assert.equal(riverWin.widgets.filter(w => w.text === removed).length, 0,
             'End-user UI must not contain: ' + removed);
@@ -168,10 +168,14 @@ function bootPlugin(src, env, sandboxExtras) {
         assert(w.y >= 43 && w.y + (w.height || 0) <= riverWin.height,
             'Widget must fit inside River tab panel: ' + (w.text || w.name || w.type));
     }
+    vm.runInContext('switchTab("terraform");', wwCtx);
+    const tfWin = env.ui.getWindow('river-waterfall-builder');
+    assert(tfWin === riverWin, 'Switching tabs must not close/reopen the window');
+    assert.equal(tfWin.tabIndex, 1, 'Terraforming tab index must be 1');
     vm.runInContext('switchTab("info");', wwCtx);
     const infoWin = env.ui.getWindow('river-waterfall-builder');
     assert(infoWin === riverWin, 'Switching tabs must not close/reopen the window');
-    assert.equal(infoWin.tabIndex, 1, 'Info tab index must be 1');
+    assert.equal(infoWin.tabIndex, 2, 'Info tab index must be 2');
     assert.equal(infoWin.height, 293, 'Info tab height should resize cleanly to 293px');
     assert.equal(infoWin.widgets.filter(w => w.text === 'Save Now').length, 0,
         'Info tab must not render a Save button');

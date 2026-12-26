@@ -71,7 +71,7 @@ function createHarness(opts) {
             height: desc.height,
             colours: Array.isArray(desc.colours) ? desc.colours.slice() : null,
             get tabIndex() { return activeTab; },
-            set tabIndex(v) { activeTab = v; if (typeof desc.onTabChange === 'function') desc.onTabChange(); },
+            set tabIndex(v) { activeTab = v; if (desc.tabs && desc.tabs[activeTab]) win.widgets = desc.tabs[activeTab].widgets; if (typeof desc.onTabChange === 'function') desc.onTabChange(); },
             get widgets() { return activeWidgets; },
             set widgets(next) { activeWidgets = wrapWidgets(next); },
             findWidget(name) { return activeWidgets.find(w => w.name === name) || null; },
@@ -176,7 +176,7 @@ function createHarness(opts) {
     };
 }
 
-// 1. Static source audit: main window stays Light Blue [7,7,7], all 17 secondary ui.openWindow sites use Teal [9,9,9]/[9,9] (zero grey)
+// 1. Static source audit: main window stays Light Blue [7,7,7], all 18 secondary ui.openWindow sites use Teal [9,9,9]/[9,9] (zero grey)
 {
     const matches = [];
     const re = /colours\s*:\s*(\[[^\]]+\]|[A-Z0-9_]+)/g;
@@ -186,14 +186,14 @@ function createHarness(opts) {
         const snippet = source.slice(Math.max(0, m.index - 220), m.index + 80);
         matches.push({ line, colour: m[1], snippet });
     }
-    assert.equal(matches.length, 18, `Expected exactly 18 colours: properties across all windows, found ${matches.length}`);
+    assert.equal(matches.length, 20, `Expected exactly 20 colours: properties across all windows, found ${matches.length}`);
 
     const mainMatches = matches.filter(x => x.colour === '[7, 7, 7]');
     assert.equal(mainMatches.length, 1, 'Only the main Water Wizard window should use Light Blue [7, 7, 7]');
     assert(mainMatches[0].snippet.includes('classification: WINDOW_CLASS'), 'Only WINDOW_CLASS may keep [7, 7, 7]');
 
     const tealMatches = matches.filter(x => x.colour === '[9,9,9]' || x.colour === '[9, 9, 9]' || x.colour === '[9,9]');
-    assert.equal(tealMatches.length, 17, 'All 17 secondary ui.openWindow sites must use Teal [9,9,9] / [9,9]');
+    assert.equal(tealMatches.length, 19, 'All 19 secondary ui.openWindow sites must use Teal [9,9,9] / [9,9]');
 
     const greyMatches = matches.filter(x => x.colour.includes('0') || x.colour.includes('1'));
     assert.equal(greyMatches.length, 0, 'No secondary window should use grey or charcoal');
@@ -432,6 +432,24 @@ function createHarness(opts) {
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, true);
     h.ui.getWindow('rwb-confirm-dialog').findWidget('confirmCancelButton').onClick();
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, false, 'Confirm Cancel unlocks under deferred close');
+    h.flushDeferredCloses();
+
+    // 5f. Terraforming Zones & Styles popup -> Teal [9,9,9], locks Main window, Edit Terrain Style locks Zones popup, Done unlocks under deferred close
+    mainWin.tabIndex = 1;
+    mainWin.findWidget('tfOpenZonesButton').onClick();
+    const zonesWin = h.ui.getWindow('rwb-tf-zones-appearance');
+    assert(zonesWin, 'Zones & Terrain Styles modal popup must open');
+    assert.deepEqual(Array.from(zonesWin.colours), [9, 9, 9], 'Zones & Terrain Styles popup uses Teal [9, 9, 9]');
+    assert.equal(mainWin.findWidget('tfOpenZonesButton').isDisabled, true, 'Main window locked while Zones popup open');
+    zonesWin.findWidget('tfZoneBandStyleEdit_2').onClick();
+    const tfStyleWin = h.ui.getWindow('rwb-style-editor');
+    assert(tfStyleWin && tfStyleWin.title.includes('Edit Terrain Style'), 'Terrain Style Editor opens');
+    assert.equal(zonesWin.findWidget('tfZonesCloseBtn').isDisabled, true, 'Zones popup locked while Terrain Style Editor open');
+    tfStyleWin.findWidget('styleEditorCancelButton').onClick();
+    assert.equal(zonesWin.findWidget('tfZonesCloseBtn').isDisabled, false, 'Zones popup unlocked after Terrain Style Editor Cancel');
+    h.flushDeferredCloses();
+    zonesWin.findWidget('tfZonesCloseBtn').onClick();
+    assert.equal(mainWin.findWidget('tfOpenZonesButton').isDisabled, false, 'Main window unlocked after Zones Done');
     h.flushDeferredCloses();
 }
 

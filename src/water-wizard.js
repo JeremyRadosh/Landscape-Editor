@@ -1,7 +1,7 @@
-// Water Wizard — experimental v0.9174 (Prune detached waterfall approach/runout island tiles and excavate painted shoreline ramp tiles in joint terrain).
+// Water Wizard — experimental v0.9190 (Merge Apply Scenery into Done, flatten terrain divots when raising, restore Title Case in Zones popup).
 
 var PLUGIN_NAME = "Water Wizard";
-var PLUGIN_VERSION = "0.9174";
+var PLUGIN_VERSION = "0.9190";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -19,6 +19,8 @@ var SECONDARY_POPUP_CLASSES_V09169 = [
     "rwb-style-editor",
     "rwb-confirm-dialog",
     "rwb-scenery-overwrite",
+    "rwb-tf-scenery-overwrite",
+    "rwb-tf-zones-appearance",
     "rwb-river-undo-picker",
     "rwb-visual-object-picker",
     "rwb_boardwalk"
@@ -42,6 +44,8 @@ function riverIsPopupOpenByClassV09169(cls) {
 function riverIsAnyPopupOpenV09169() {
     if (riverStyleEditorOpenV09163 || riverSceneryConfirmBusyV09166 ||
         riverWorkActive || riverSpillWizardBusy ||
+        (typeof tfSceneryConfirmBusyV09175 !== "undefined" && tfSceneryConfirmBusyV09175) ||
+        (typeof tfWorkingBusyV09175 !== "undefined" && tfWorkingBusyV09175) ||
         (typeof boardwalkWizardActiveV09138 !== "undefined" && boardwalkWizardActiveV09138)) {
         return true;
     }
@@ -117,8 +121,15 @@ var waterfallBuildBusy = false;
 var WINDOW_CLASS = "river-waterfall-builder";
 var TOOL_ID = "river-waterfall-builder-draw";
 var ERASE_TOOL_ID = "river-waterfall-builder-erase";
+var TF_SELECT_TOOL_ID_V09175 = "river-waterfall-builder-tf-select";
+var TF_ERASE_TOOL_ID_V09175 = "river-waterfall-builder-tf-erase";
+var TF_ELEVATE_TOOL_ID_V09175 = "river-waterfall-builder-tf-elevate";
+var TF_SCENERY_OVERWRITE_WINDOW_CLASS_V09175 = "rwb-tf-scenery-overwrite";
+var TF_ZONES_WINDOW_CLASS_V09187 = "rwb-tf-zones-appearance";
 var MAIN_WINDOW_WIDTH = 340;
 var MAIN_WINDOW_RIVER_HEIGHT = 450;
+var MAIN_WINDOW_TERRAFORM_HEIGHT_V09175 = 457;
+var MAIN_WINDOW_TERRAFORM_SINGLE_HEIGHT_V09185 = 415;
 var MAIN_WINDOW_RIVERWALK_EXTRA_HEIGHT = 0;
 var MAIN_WINDOW_ROCKY_EXTRA_HEIGHT = 0;
 var MAIN_WINDOW_INFO_HEIGHT = 293;
@@ -725,6 +736,184 @@ function riverInitializeDefaultStylesV09163(applyToGlobals){
     }
 }
 riverInitializeDefaultStylesV09163(true);
+var TF_TERRAIN_STYLE_BASE_KEYS_V09187 = ["none", "grassy", "forest", "rocky", "tropical"];
+var tfTerrainStylesV09187 = [];
+var tfCustomStyleSeqV09187 = 1;
+var TF_DEFAULT_BAND_STYLE_IDS_V09187 = ["none", "rocky", "forest", "grassy"];
+var tfBandStyleIdsV09187 = TF_DEFAULT_BAND_STYLE_IDS_V09187.slice();
+var tfSingleStyleIdV09187 = "none";
+var riverStyleEditorTargetV09187 = "river";
+var tfEditingStyleBandIdxV09187 = null;
+var tfZonesInternalCloseV09187 = false;
+function tfCloneTerrainStyleV09187(style) {
+    if (!style) return null;
+    var bKey = TF_TERRAIN_STYLE_BASE_KEYS_V09187.indexOf(style.baseKey) >= 0 ? style.baseKey : "grassy";
+    var isNone = bKey === "none";
+    return {
+        id: String(style.id || bKey),
+        name: String(style.name || (RIVER_BUILTIN_STYLE_DEFAULTS_V09163[bKey] ? RIVER_BUILTIN_STYLE_DEFAULTS_V09163[bKey].name : "Style")),
+        isBuiltIn: !!style.isBuiltIn,
+        baseKey: bKey,
+        copiedFromId: (!style.isBuiltIn && style.copiedFromId) ? String(style.copiedFromId) : null,
+        treeDensity: SCENERY_GROUP_DENSITIES_V09152.indexOf(style.treeDensity) >= 0 ? style.treeDensity : "medium",
+        shrubDensity: SCENERY_GROUP_DENSITIES_V09152.indexOf(style.shrubDensity) >= 0 ? style.shrubDensity : "medium",
+        trees: isNone ? [] : riverDeepCloneV09163(style.trees || []),
+        shrubs: isNone ? [] : riverDeepCloneV09163(style.shrubs || [])
+    };
+}
+function tfSanitizeTerrainStyleV09187(raw, fallbackBaseKey) {
+    var bKey = TF_TERRAIN_STYLE_BASE_KEYS_V09187.indexOf(raw && raw.baseKey) >= 0
+        ? raw.baseKey
+        : (TF_TERRAIN_STYLE_BASE_KEYS_V09187.indexOf(fallbackBaseKey) >= 0 ? fallbackBaseKey : "grassy");
+    var def = RIVER_BUILTIN_STYLE_DEFAULTS_V09163[bKey];
+    var isBuiltIn = !!(raw && raw.isBuiltIn && TF_TERRAIN_STYLE_BASE_KEYS_V09187.indexOf(raw.id) >= 0);
+    var id = isBuiltIn
+        ? raw.id
+        : ((raw && typeof raw.id === "string" && riverTrimNameV09163(raw.id))
+            ? riverTrimNameV09163(raw.id)
+            : ("tf_custom_" + (tfCustomStyleSeqV09187++)));
+    var name = isBuiltIn ? RIVER_BUILTIN_STYLE_DEFAULTS_V09163[id].name : riverTrimNameV09163(raw && raw.name);
+    if (!name) name = def.name + " Copy";
+    var copiedFromId = (!isBuiltIn && raw && typeof raw.copiedFromId === "string" && raw.copiedFromId) ? raw.copiedFromId : null;
+    var tDen = SCENERY_GROUP_DENSITIES_V09152.indexOf(raw && raw.treeDensity) >= 0 ? raw.treeDensity : def.treeDensity;
+    var sDen = SCENERY_GROUP_DENSITIES_V09152.indexOf(raw && raw.shrubDensity) >= 0 ? raw.shrubDensity : def.shrubDensity;
+    return {
+        id: id,
+        name: name,
+        isBuiltIn: isBuiltIn,
+        baseKey: isBuiltIn ? id : bKey,
+        copiedFromId: copiedFromId,
+        treeDensity: tDen,
+        shrubDensity: sDen,
+        trees: bKey === "none" ? [] : (Array.isArray(raw && raw.trees) ? sanitizeSelectedTreesV09141(raw.trees) : riverDeepCloneV09163(def.trees)),
+        shrubs: bKey === "none" ? [] : (Array.isArray(raw && raw.shrubs) ? sanitizeSelectedTreesV09141(raw.shrubs) : riverDeepCloneV09163(def.shrubs))
+    };
+}
+function tfFindTerrainStyleByIdV09187(styleId) {
+    for (var i = 0; i < tfTerrainStylesV09187.length; i++) {
+        if (tfTerrainStylesV09187[i].id === styleId) return tfTerrainStylesV09187[i];
+    }
+    return null;
+}
+function tfFindTerrainStyleByNameV09187(name, excludeId) {
+    var target = riverTrimNameV09163(name).toLowerCase();
+    if (!target) return null;
+    for (var i = 0; i < tfTerrainStylesV09187.length; i++) {
+        var st = tfTerrainStylesV09187[i];
+        if (excludeId && st.id === excludeId) continue;
+        if (riverTrimNameV09163(st.name).toLowerCase() === target) return st;
+    }
+    return null;
+}
+function tfGetSortedTerrainStylesV09187() {
+    return tfTerrainStylesV09187.slice().sort(function (a, b) {
+        var al = String(a.name || "").toLowerCase(), bl = String(b.name || "").toLowerCase();
+        if (al < bl) return -1;
+        if (al > bl) return 1;
+        return String(a.name || "") < String(b.name || "") ? -1 : 1;
+    });
+}
+function tfInitializeDefaultTerrainStylesV09187(seedFromRiverCatalog) {
+    tfTerrainStylesV09187 = [];
+    for (var i = 0; i < TF_TERRAIN_STYLE_BASE_KEYS_V09187.length; i++) {
+        var k = TF_TERRAIN_STYLE_BASE_KEYS_V09187[i];
+        var src = (seedFromRiverCatalog && typeof riverFindStyleByIdV09163 === "function")
+            ? (riverFindStyleByIdV09163(k) || RIVER_BUILTIN_STYLE_DEFAULTS_V09163[k])
+            : RIVER_BUILTIN_STYLE_DEFAULTS_V09163[k];
+        tfTerrainStylesV09187.push(tfCloneTerrainStyleV09187(src));
+    }
+}
+function tfSnapshotRiverGlobalsForTerrainEditV09187() {
+    return {
+        activeStyleId: activeStyleIdV09163,
+        landscapingWidth: landscapingWidth,
+        selectedBankType: selectedBankType,
+        landscapingOptions: riverDeepCloneV09163(landscapingOptions),
+        selectedGrassyTrees: riverDeepCloneV09163(selectedGrassyTrees),
+        selectedGrassyShrubs: riverDeepCloneV09163(selectedGrassyShrubs),
+        selectedForestTrees: riverDeepCloneV09163(selectedForestTrees),
+        selectedForestShrubs: riverDeepCloneV09163(selectedForestShrubs),
+        selectedRockyTrees: riverDeepCloneV09163(selectedRockyTrees),
+        selectedRockyShrubs: riverDeepCloneV09163(selectedRockyShrubs),
+        selectedTropicalTrees: riverDeepCloneV09163(selectedTropicalTrees),
+        selectedTropicalShrubs: riverDeepCloneV09163(selectedTropicalShrubs),
+        sceneryStyleDensities: riverDeepCloneV09163(sceneryStyleDensities)
+    };
+}
+function tfRestoreRiverGlobalsForTerrainEditV09187(snap) {
+    if (!snap) return;
+    activeStyleIdV09163 = snap.activeStyleId;
+    landscapingWidth = snap.landscapingWidth;
+    selectedBankType = snap.selectedBankType;
+    landscapingOptions = riverDeepCloneV09163(snap.landscapingOptions);
+    selectedGrassyTrees = riverDeepCloneV09163(snap.selectedGrassyTrees);
+    selectedGrassyShrubs = riverDeepCloneV09163(snap.selectedGrassyShrubs);
+    selectedForestTrees = riverDeepCloneV09163(snap.selectedForestTrees);
+    selectedForestShrubs = riverDeepCloneV09163(snap.selectedForestShrubs);
+    selectedRockyTrees = riverDeepCloneV09163(snap.selectedRockyTrees);
+    selectedRockyShrubs = riverDeepCloneV09163(snap.selectedRockyShrubs);
+    selectedTropicalTrees = riverDeepCloneV09163(snap.selectedTropicalTrees);
+    selectedTropicalShrubs = riverDeepCloneV09163(snap.selectedTropicalShrubs);
+    sceneryStyleDensities = riverDeepCloneV09163(snap.sceneryStyleDensities);
+}
+function tfApplyTerrainStyleToGlobalsV09187(tStyle) {
+    if (!tStyle) return;
+    var bKey = TF_TERRAIN_STYLE_BASE_KEYS_V09187.indexOf(tStyle.baseKey) >= 0 ? tStyle.baseKey : "grassy";
+    landscapingWidth = bKey === "none" ? 0 : 2;
+    selectedBankType = "gentle_slope";
+    landscapingOptions.lushVegetation = (bKey === "forest");
+    landscapingOptions.rockyShore = (bKey === "rocky");
+    landscapingOptions.pathwaysWalls = false;
+    landscapingOptions.sandyShore = (bKey === "tropical");
+    landscapingOptions.cliffs = false;
+    if (bKey === "none") return;
+    var treesCopy = riverDeepCloneV09163(tStyle.trees || []);
+    var shrubsCopy = riverDeepCloneV09163(tStyle.shrubs || []);
+    if (bKey === "forest") {
+        selectedForestTrees = treesCopy; selectedForestShrubs = shrubsCopy;
+        sceneryStyleDensities.forest = { trees: tStyle.treeDensity, shrubs: tStyle.shrubDensity };
+    } else if (bKey === "rocky") {
+        selectedRockyTrees = treesCopy; selectedRockyShrubs = shrubsCopy;
+        sceneryStyleDensities.rocky = { trees: tStyle.treeDensity, shrubs: tStyle.shrubDensity };
+    } else if (bKey === "tropical") {
+        selectedTropicalTrees = treesCopy; selectedTropicalShrubs = shrubsCopy;
+        sceneryStyleDensities.tropical = { trees: tStyle.treeDensity, shrubs: tStyle.shrubDensity };
+    } else {
+        selectedGrassyTrees = treesCopy; selectedGrassyShrubs = shrubsCopy;
+        sceneryStyleDensities.grassy = { trees: tStyle.treeDensity, shrubs: tStyle.shrubDensity };
+    }
+}
+function tfWriteGlobalsIntoTerrainStyleV09187(tStyle) {
+    if (!tStyle) return;
+    var bKey = tStyle.baseKey;
+    if (bKey === "none") {
+        tStyle.trees = [];
+        tStyle.shrubs = [];
+        return;
+    }
+    if (bKey === "forest") {
+        tStyle.trees = riverDeepCloneV09163(selectedForestTrees);
+        tStyle.shrubs = riverDeepCloneV09163(selectedForestShrubs);
+        tStyle.treeDensity = sceneryStyleDensities.forest.trees;
+        tStyle.shrubDensity = sceneryStyleDensities.forest.shrubs;
+    } else if (bKey === "rocky") {
+        tStyle.trees = riverDeepCloneV09163(selectedRockyTrees);
+        tStyle.shrubs = riverDeepCloneV09163(selectedRockyShrubs);
+        tStyle.treeDensity = sceneryStyleDensities.rocky.trees;
+        tStyle.shrubDensity = sceneryStyleDensities.rocky.shrubs;
+    } else if (bKey === "tropical") {
+        tStyle.trees = riverDeepCloneV09163(selectedTropicalTrees);
+        tStyle.shrubs = riverDeepCloneV09163(selectedTropicalShrubs);
+        tStyle.treeDensity = sceneryStyleDensities.tropical.trees;
+        tStyle.shrubDensity = sceneryStyleDensities.tropical.shrubs;
+    } else {
+        tStyle.trees = riverDeepCloneV09163(selectedGrassyTrees);
+        tStyle.shrubs = riverDeepCloneV09163(selectedGrassyShrubs);
+        tStyle.treeDensity = sceneryStyleDensities.grassy.trees;
+        tStyle.shrubDensity = sceneryStyleDensities.grassy.shrubs;
+    }
+}
+tfInitializeDefaultTerrainStylesV09187(false);
 function buildUserSettingsPayload(){
     if(!riverStyleDraftActiveV09163){
         var activeSaved=riverFindStyleByIdV09163(activeStyleIdV09163);
@@ -766,6 +955,25 @@ function buildUserSettingsPayload(){
         waterfallDefaultPoolExtra:waterfallDefaultPoolExtra,
         waterfallColour:WATERFALL_WALL_PRIMARY_COLOUR,
         eraserSize:riverEraserSizeV09155,
+        tfBrushWidth:tfBrushWidthV09175,
+        tfBrushLength:tfBrushLengthV09175,
+        tfSlopeRatio:tfSlopeRatioV09175,
+        tfBaseSlopeRatio:tfBaseSlopeRatioV09179,
+        tfSlopeCurve:tfSlopeCurveV09181,
+        tfTopShape:tfTopShapeV09175,
+        tfGroundStyleId:tfGroundStyleIdV09175,
+        tfWallStyleId:tfWallStyleIdV09177,
+        tfElevationBandsEnabled:!!tfElevationBandsEnabledV09185,
+        tfBandsNaturalEdges:!!tfBandsNaturalEdgesV09185,
+        tfZonesMasterEnabled:!!tfZonesMasterEnabledV09189,
+        tfBandEnabled:[!!tfBandEnabledV09189[0],!!tfBandEnabledV09189[1],!!tfBandEnabledV09189[2],true],
+        tfBandLevels:[tfBandLevelsV09185[0],tfBandLevelsV09185[1],tfBandLevelsV09185[2]],
+        tfBandGroundIds:tfBandGroundIdsV09185.slice(),
+        tfBandWallIds:tfBandWallIdsV09185.slice(),
+        tfBandsInitialized:!!tfBandsInitializedV09185,
+        tfTerrainStyles:tfTerrainStylesV09187.map(tfCloneTerrainStyleV09187),
+        tfBandStyleIds:tfBandStyleIdsV09187.slice(),
+        tfSingleStyleId:tfSingleStyleIdV09187,
         autoSaveSettings:!!autoSaveSettings};
 }
 function persistStyleCatalogOnlyV09163(){
@@ -776,6 +984,9 @@ function persistStyleCatalogOnlyV09163(){
             : buildUserSettingsPayload();
         payload.styles=riverDeepCloneV09163(riverStylesV09163);
         payload.activeStyleId=activeStyleIdV09163;
+        payload.tfTerrainStyles=tfTerrainStylesV09187.map(tfCloneTerrainStyleV09187);
+        payload.tfBandStyleIds=tfBandStyleIdsV09187.slice();
+        payload.tfSingleStyleId=tfSingleStyleIdV09187;
         if(autoSaveSettings||!existing||existing.format!==1){
             payload=buildUserSettingsPayload();
         }
@@ -974,6 +1185,47 @@ function loadUserSettings(){
         if(Number.isInteger(p.eraserSize)&&p.eraserSize>=RIVER_ERASER_MIN_SIZE_V09155&&p.eraserSize<=RIVER_ERASER_MAX_SIZE_V09155){
             riverEraserSizeV09155=p.eraserSize;
         }
+        if(Number.isInteger(p.tfBrushWidth)&&p.tfBrushWidth>=TF_BRUSH_MIN_SIZE_V09175&&p.tfBrushWidth<=TF_BRUSH_MAX_SIZE_V09175){
+            tfBrushWidthV09175=p.tfBrushWidth;
+        }
+        if(Number.isInteger(p.tfBrushLength)&&p.tfBrushLength>=TF_BRUSH_MIN_SIZE_V09175&&p.tfBrushLength<=TF_BRUSH_MAX_SIZE_V09175){
+            tfBrushLengthV09175=p.tfBrushLength;
+        }
+        if(Number.isInteger(p.tfSlopeRatio)&&p.tfSlopeRatio>=TF_SLOPE_MIN_V09175&&p.tfSlopeRatio<=TF_SLOPE_MAX_V09175){
+            tfSlopeRatioV09175=p.tfSlopeRatio;
+        }
+        if(Number.isInteger(p.tfBaseSlopeRatio)&&p.tfBaseSlopeRatio>=TF_SLOPE_MIN_V09175&&p.tfBaseSlopeRatio<=TF_SLOPE_MAX_V09175){
+            tfBaseSlopeRatioV09179=p.tfBaseSlopeRatio;
+        }
+        if(typeof p.tfSlopeCurve==="string"&&TF_CURVE_EXPONENTS_V09181[p.tfSlopeCurve]!==undefined){
+            tfSlopeCurveV09181=p.tfSlopeCurve;
+        }
+        if(p.tfTopShape==="flat"||p.tfTopShape==="rounded"){
+            tfTopShapeV09175=p.tfTopShape;
+        }
+        if(typeof p.tfGroundStyleId==="string")tfGroundStyleIdV09175=p.tfGroundStyleId;
+        if(typeof p.tfWallStyleId==="string")tfWallStyleIdV09177=p.tfWallStyleId;
+        if(typeof p.tfElevationBandsEnabled==="boolean")tfElevationBandsEnabledV09185=p.tfElevationBandsEnabled;
+        if(typeof p.tfBandsNaturalEdges==="boolean")tfBandsNaturalEdgesV09185=p.tfBandsNaturalEdges;
+        if(typeof p.tfZonesMasterEnabled==="boolean")tfZonesMasterEnabledV09189=p.tfZonesMasterEnabled;
+        if(Array.isArray(p.tfBandEnabled)&&p.tfBandEnabled.length>=3){
+            tfBandEnabledV09189=[!!p.tfBandEnabled[0],!!p.tfBandEnabled[1],!!p.tfBandEnabled[2],true];
+        }
+        if(Array.isArray(p.tfBandLevels)&&p.tfBandLevels.length>=3){
+            var l2=clamp(Math.round(Number(p.tfBandLevels[2])||TF_BAND_DEFAULT_LEVELS_V09185[2]),TF_BAND_MIN_LEVEL_V09185,TF_BAND_MAX_LEVEL_V09185);
+            var l1=clamp(Math.round(Number(p.tfBandLevels[1])||TF_BAND_DEFAULT_LEVELS_V09185[1]),l2,TF_BAND_MAX_LEVEL_V09185);
+            var l0=clamp(Math.round(Number(p.tfBandLevels[0])||TF_BAND_DEFAULT_LEVELS_V09185[0]),l1,TF_BAND_MAX_LEVEL_V09185);
+            tfBandLevelsV09185=[l0,l1,l2];
+        }
+        if(Array.isArray(p.tfBandGroundIds)&&p.tfBandGroundIds.length>=4){
+            for(var bgi=0;bgi<4;bgi++)if(typeof p.tfBandGroundIds[bgi]==="string")tfBandGroundIdsV09185[bgi]=p.tfBandGroundIds[bgi];
+            tfBandsInitializedV09185=true;
+        }
+        if(Array.isArray(p.tfBandWallIds)&&p.tfBandWallIds.length>=4){
+            for(var bwi=0;bwi<4;bwi++)if(typeof p.tfBandWallIds[bwi]==="string")tfBandWallIdsV09185[bwi]=p.tfBandWallIds[bwi];
+            tfBandsInitializedV09185=true;
+        }
+        if(typeof p.tfBandsInitialized==="boolean")tfBandsInitializedV09185=p.tfBandsInitialized;
         riverInitializeDefaultStylesV09163(false);
         if(Array.isArray(p.styles)){
             var builtInByKey={},customList=[],seenNames={};
@@ -1050,6 +1302,45 @@ function loadUserSettings(){
             }
             activeStyleIdV09163=actKey;
             riverApplyStyleToGlobalsV09163(riverGetActiveStyleV09163());
+        }
+        tfInitializeDefaultTerrainStylesV09187(!Array.isArray(p.tfTerrainStyles));
+        if(Array.isArray(p.tfTerrainStyles)){
+            var tfBuiltIn={},tfCustom=[],tfSeenNames={};
+            for(var tfi=0;tfi<p.tfTerrainStyles.length;tfi++){
+                var tfCand=p.tfTerrainStyles[tfi];
+                if(!tfCand||typeof tfCand!=="object")continue;
+                var tfNorm=tfSanitizeTerrainStyleV09187(tfCand);
+                if(tfNorm.isBuiltIn){
+                    tfBuiltIn[tfNorm.id]=tfNorm;
+                    tfSeenNames[tfNorm.name.toLowerCase()]=true;
+                }else{
+                    tfCustom.push(tfNorm);
+                }
+            }
+            var tfMerged=[];
+            for(var tfbi=0;tfbi<TF_TERRAIN_STYLE_BASE_KEYS_V09187.length;tfbi++){
+                var tfbk=TF_TERRAIN_STYLE_BASE_KEYS_V09187[tfbi];
+                tfMerged.push(tfBuiltIn[tfbk]||tfCloneTerrainStyleV09187(RIVER_BUILTIN_STYLE_DEFAULTS_V09163[tfbk]));
+                tfSeenNames[tfMerged[tfMerged.length-1].name.toLowerCase()]=true;
+            }
+            for(var tfci=0;tfci<tfCustom.length;tfci++){
+                var tfcs=tfCustom[tfci];
+                if(!tfSeenNames[tfcs.name.toLowerCase()]){
+                    tfSeenNames[tfcs.name.toLowerCase()]=true;
+                    tfMerged.push(tfcs);
+                }
+            }
+            tfTerrainStylesV09187=tfMerged;
+        }
+        if(Array.isArray(p.tfBandStyleIds)&&p.tfBandStyleIds.length>=4){
+            for(var tbsi=0;tbsi<4;tbsi++){
+                if(typeof p.tfBandStyleIds[tbsi]==="string"&&tfFindTerrainStyleByIdV09187(p.tfBandStyleIds[tbsi])){
+                    tfBandStyleIdsV09187[tbsi]=p.tfBandStyleIds[tbsi];
+                }
+            }
+        }
+        if(typeof p.tfSingleStyleId==="string"&&tfFindTerrainStyleByIdV09187(p.tfSingleStyleId)){
+            tfSingleStyleIdV09187=p.tfSingleStyleId;
         }
         log("USER SETTINGS LOADED: width="+riverWidth+", depth="+riverDepth+", water level="+waterLevel+
             ", waterfall colour="+WATERFALL_WALL_PRIMARY_COLOUR+", auto-save="+(autoSaveSettings?"on":"off"));
@@ -13644,12 +13935,13 @@ function riverMaybeNotifyMissingStyleObjectsV09163(styleObj, force){
     );
     return missing;
 }
-function riverGenerateCopyNameV09163(baseName){
+function riverGenerateCopyNameV09163(baseName, isTerrainTarget){
     var clean=riverTrimNameV09163(baseName)||"Style";
     var stem=clean.replace(/\s+\d+$/,"");
     if(!stem)stem=clean;
     var n=1;
-    while(riverFindStyleByNameV09163(stem+" "+n))n++;
+    var finder=isTerrainTarget?tfFindTerrainStyleByNameV09187:riverFindStyleByNameV09163;
+    while(finder(stem+" "+n))n++;
     return stem+" "+n;
 }
 function riverBuildStyleEditorSaveAsWidgetsV09163(initialName, errorText){
@@ -13683,14 +13975,39 @@ function riverCloseSaveAsDialogV09163(){
 }
 function riverConfirmStyleSaveAsV09163(){
     if(!riverStyleDraftActiveV09163||!riverStyleDraftV09163)return;
+    var isTerrain=(riverStyleEditorTargetV09187==="terrain");
     var candidate=riverTrimNameV09163(riverSaveAsPendingNameV09163);
     var errWin=typeof ui!=="undefined"&&ui&&typeof ui.getWindow==="function"?ui.getWindow(STYLE_SAVE_AS_WINDOW_CLASS_V09163):null;
     if(!candidate){
         if(errWin&&errWin.findWidget("saveAsErrorLabel"))errWin.findWidget("saveAsErrorLabel").text="Style name is required.";
         return;
     }
-    if(riverFindStyleByNameV09163(candidate)){
+    var dup=isTerrain?tfFindTerrainStyleByNameV09187(candidate):riverFindStyleByNameV09163(candidate);
+    if(dup){
         if(errWin&&errWin.findWidget("saveAsErrorLabel"))errWin.findWidget("saveAsErrorLabel").text='Name "'+candidate+'" is already in use.';
+        return;
+    }
+    if(isTerrain){
+        var newTfId="tf_custom_"+Date.now()+"_"+(tfCustomStyleSeqV09187++);
+        var tfCreated=tfCloneTerrainStyleV09187(riverStyleDraftV09163);
+        tfCreated.id=newTfId;
+        tfCreated.name=candidate;
+        tfCreated.isBuiltIn=false;
+        tfCreated.copiedFromId=riverStyleDraftV09163.id;
+        tfWriteGlobalsIntoTerrainStyleV09187(tfCreated);
+        tfTerrainStylesV09187.push(tfCreated);
+        if(typeof tfEditingStyleBandIdxV09187==="number"&&tfEditingStyleBandIdxV09187>=0&&tfEditingStyleBandIdxV09187<4){
+            tfBandStyleIdsV09187[tfEditingStyleBandIdxV09187]=tfCreated.id;
+        }else{
+            tfSingleStyleIdV09187=tfCreated.id;
+        }
+        riverCloseSaveAsDialogV09163();
+        riverCloseStyleEditorV09163(true);
+        persistStyleCatalogOnlyV09163();
+        tfStatusTextV09175='Saved new terrain style "'+tfCreated.name+'".';
+        log('CUSTOM TERRAIN STYLE CREATED: "'+tfCreated.name+'" (base='+tfCreated.baseKey+', copiedFrom='+(tfCreated.copiedFromId||"none")+').');
+        if(typeof tfRefreshZonesWindowV09187==="function")tfRefreshZonesWindowV09187();
+        refreshWindow();
         return;
     }
     var newId="custom_"+Date.now()+"_"+(riverCustomStyleSeqV09163++);
@@ -13717,7 +14034,7 @@ function riverOpenStyleSaveAsDialogV09163(){
     if(!riverStyleDraftActiveV09163||!riverStyleDraftV09163)return;
     if(typeof ui==="undefined"||!ui||typeof ui.openWindow!=="function")return;
     riverCloseSaveAsDialogV09163();
-    riverSaveAsPendingNameV09163=riverGenerateCopyNameV09163(riverStyleDraftV09163.name);
+    riverSaveAsPendingNameV09163=riverGenerateCopyNameV09163(riverStyleDraftV09163.name,riverStyleEditorTargetV09187==="terrain");
     var desc={
         classification:STYLE_SAVE_AS_WINDOW_CLASS_V09163,
         title:"Save Style As",
@@ -13740,15 +14057,15 @@ function riverOpenStyleSaveAsDialogV09163(){
     ui.openWindow(desc);
     if(typeof riverOnPopupOpenedV09169==="function")riverOnPopupOpenedV09169(false,STYLE_SAVE_AS_WINDOW_CLASS_V09163);
 }
-function riverGetStyleBaseDescriptionV09163(styleObj){
+function riverGetStyleBaseDescriptionV09163(styleObj, isTerrainTarget){
     var bKey=styleObj?styleObj.baseKey:"grassy";
     var baseTerrainSuffix={grassy:"",forest:" (Dirt, Grass Clumps & Rock)",rocky:" (Rock Ground)",riverwalk:" (Canal & Boardwalks)",tropical:" (Sand)"};
-    var baseEntry=riverFindStyleByIdV09163(bKey);
+    var baseEntry=isTerrainTarget?tfFindTerrainStyleByIdV09187(bKey):riverFindStyleByIdV09163(bKey);
     var defEntry=RIVER_BUILTIN_STYLE_DEFAULTS_V09163[bKey]||RIVER_BUILTIN_STYLE_DEFAULTS_V09163.grassy;
     var baseName=(baseEntry&&baseEntry.name)?baseEntry.name:(defEntry?defEntry.name:"Default");
-    var desc="Base: "+baseName+(baseTerrainSuffix[bKey]||"");
+    var desc=isTerrainTarget?("Terrain Base: "+baseName):("Base: "+baseName+(baseTerrainSuffix[bKey]||""));
     if(styleObj&&!styleObj.isBuiltIn&&styleObj.copiedFromId){
-        var src=riverFindStyleByIdV09163(styleObj.copiedFromId);
+        var src=isTerrainTarget?tfFindTerrainStyleByIdV09187(styleObj.copiedFromId):riverFindStyleByIdV09163(styleObj.copiedFromId);
         if(src)desc+=" | Copied from: "+src.name;
     }else if(styleObj&&styleObj.isBuiltIn){
         desc+=" | Built-in (name locked)";
@@ -13759,6 +14076,13 @@ function riverIsDraftMatchingBuiltInDefaultV09163(){
     if(!riverStyleDraftV09163||!riverStyleDraftV09163.isBuiltIn)return true;
     var def=RIVER_BUILTIN_STYLE_DEFAULTS_V09163[riverStyleDraftV09163.id];
     if(!def)return true;
+    if(riverStyleEditorTargetV09187==="terrain"){
+        var tempTf=tfCloneTerrainStyleV09187(riverStyleDraftV09163);
+        tfWriteGlobalsIntoTerrainStyleV09187(tempTf);
+        return tempTf.treeDensity===def.treeDensity&&tempTf.shrubDensity===def.shrubDensity&&
+            JSON.stringify(tempTf.trees)===JSON.stringify(def.trees)&&
+            JSON.stringify(tempTf.shrubs)===JSON.stringify(def.shrubs);
+    }
     var temp=riverCloneStyleEntryV09163(riverStyleDraftV09163);
     riverWriteGlobalsIntoStyleV09163(temp);
     if(temp.edgeWidth!==def.edgeWidth)return false;
@@ -13780,13 +14104,44 @@ function riverResetDraftStyleDefaultV09163(){
     var def=RIVER_BUILTIN_STYLE_DEFAULTS_V09163[riverStyleDraftV09163.id];
     if(!def)return;
     closeVisualObjectPickerV09126();
-    riverStyleDraftV09163=riverCloneStyleEntryV09163(def);
-    riverApplyStyleToGlobalsV09163(riverStyleDraftV09163);
+    if(riverStyleEditorTargetV09187==="terrain"){
+        riverStyleDraftV09163=tfCloneTerrainStyleV09187(def);
+        tfApplyTerrainStyleToGlobalsV09187(riverStyleDraftV09163);
+    }else{
+        riverStyleDraftV09163=riverCloneStyleEntryV09163(def);
+        riverApplyStyleToGlobalsV09163(riverStyleDraftV09163);
+    }
     riverStyleDraftErrorV09163="";
     refreshWindow();
 }
 function riverSaveDraftStyleV09163(){
     if(!riverStyleDraftActiveV09163||!riverStyleDraftV09163)return false;
+    if(riverStyleEditorTargetV09187==="terrain"){
+        var tfTarget=tfFindTerrainStyleByIdV09187(riverStyleDraftV09163.id);
+        if(!tfTarget)return false;
+        var tfCleanName=tfTarget.isBuiltIn?tfTarget.name:riverTrimNameV09163(riverStyleDraftV09163.name);
+        if(!tfTarget.isBuiltIn){
+            if(!tfCleanName){
+                riverStyleDraftErrorV09163="Style name is required.";
+                riverRefreshStyleEditorWindowV09163();
+                return false;
+            }
+            if(tfFindTerrainStyleByNameV09187(tfCleanName,tfTarget.id)){
+                riverStyleDraftErrorV09163='Name "'+tfCleanName+'" is already in use.';
+                riverRefreshStyleEditorWindowV09163();
+                return false;
+            }
+            tfTarget.name=tfCleanName;
+        }
+        tfWriteGlobalsIntoTerrainStyleV09187(tfTarget);
+        riverCloseStyleEditorV09163(true);
+        persistStyleCatalogOnlyV09163();
+        tfStatusTextV09175='Saved terrain style "'+tfTarget.name+'".';
+        log('TERRAIN STYLE SAVED: "'+tfTarget.name+'".');
+        if(typeof tfRefreshZonesWindowV09187==="function")tfRefreshZonesWindowV09187();
+        refreshWindow();
+        return true;
+    }
     var target=riverFindStyleByIdV09163(riverStyleDraftV09163.id);
     if(!target)return false;
     var cleanName=target.isBuiltIn?target.name:riverTrimNameV09163(riverStyleDraftV09163.name);
@@ -13819,7 +14174,12 @@ function riverSaveDraftStyleV09163(){
 function riverCloseStyleEditorV09163(committed){
     closeVisualObjectPickerV09126();
     riverCloseSaveAsDialogV09163();
-    if(!committed&&riverStyleDraftBackupV09163){
+    var wasTerrainTarget=(riverStyleEditorTargetV09187==="terrain");
+    if(wasTerrainTarget){
+        if(riverStyleDraftBackupV09163&&riverStyleDraftBackupV09163.riverGlobals){
+            tfRestoreRiverGlobalsForTerrainEditV09187(riverStyleDraftBackupV09163.riverGlobals);
+        }
+    }else if(!committed&&riverStyleDraftBackupV09163){
         var bk=riverStyleDraftBackupV09163;
         activeStyleIdV09163=bk.activeStyleId;
         riverApplyStyleToGlobalsV09163(bk.snapshot);
@@ -13828,6 +14188,8 @@ function riverCloseStyleEditorV09163(committed){
     riverStyleDraftBackupV09163=null;
     riverStyleDraftActiveV09163=false;
     riverStyleEditorOpenV09163=false;
+    riverStyleEditorTargetV09187="river";
+    tfEditingStyleBandIdxV09187=null;
     riverStyleDraftErrorV09163="";
     if(typeof ui!=="undefined"&&ui&&typeof ui.getWindow==="function"){
         var ew=ui.getWindow(STYLE_EDITOR_WINDOW_CLASS_V09163);
@@ -13840,13 +14202,14 @@ function riverCloseStyleEditorV09163(committed){
     else refreshWindow();
 }
 function riverBuildStyleEditorWidgetsV09163(draft){
-    var isRiverwalk=(draft.baseKey==="riverwalk");
+    var isTerrainTarget=(riverStyleEditorTargetV09187==="terrain");
+    var isRiverwalk=(!isTerrainTarget&&draft.baseKey==="riverwalk");
     var missing=riverCheckMissingStyleObjectsV09163(draft);
     var missingText=missing.length?(missing.length+" saved item(s) not in this park (preserved)."):"";
     var footerY=isRiverwalk?286:308;
     var widgets=[
         {type:"label",name:"styleEditorNameLabel",x:12,y:22,width:40,height:14,text:"Name:"},
-        {type:"textbox",name:"styleEditorNameBox",x:54,y:20,width:172,height:15,
+        {type:"textbox",name:"styleEditorNameBox",x:54,y:20,width:isTerrainTarget?274:172,height:15,
             text:draft.name,maxLength:32,isDisabled:!!draft.isBuiltIn,
             tooltip:draft.isBuiltIn?"Built-in style name cannot be changed (use Save As... to create a custom style)":"Unique custom style name",
             onChange:function(txt){
@@ -13857,18 +14220,22 @@ function riverBuildStyleEditorWidgetsV09163(draft){
                     var ew=ui.getWindow(STYLE_EDITOR_WINDOW_CLASS_V09163);
                     if(ew&&ew.findWidget("styleEditorErrorLabel"))ew.findWidget("styleEditorErrorLabel").text="";
                 }
-            }},
-        ...nativeSpinnerWidgets("landscapingWidth","Edge:",232,20,34,268,60,landscapingWidth,
+            }}
+    ];
+    if(!isTerrainTarget){
+        widgets.push(...nativeSpinnerWidgets("landscapingWidth","Edge:",232,20,34,268,60,landscapingWidth,
             "Landscaping / walkway band width outside riverbanks",function(v){
                 landscapingWidth=v;
                 if(riverStyleDraftV09163)riverStyleDraftV09163.edgeWidth=v;
                 riverRefreshStyleEditorWindowV09163();
-            },false),
+            },false));
+    }
+    widgets.push(
         {type:"label",name:"styleEditorBaseLabel",x:12,y:40,width:316,height:14,
-            text:riverGetStyleBaseDescriptionV09163(draft)},
+            text:riverGetStyleBaseDescriptionV09163(draft,isTerrainTarget)},
         {type:"label",name:"styleEditorMissingLabel",x:12,y:55,width:316,height:14,
             text:missingText,isVisible:missing.length>0}
-    ];
+    );
     if(isRiverwalk){
         var wallState=riverGetCanalWallDropdownStateV09126();
         var wallPreviewId=wallState.active?riverGetStaticSwatchPreviewImageIdV09140(wallState.active,"wall-btn",SWATCH_CANVAS_W,SWATCH_CANVAS_H):null;
@@ -13951,27 +14318,44 @@ function riverBuildStyleEditorWidgetsV09163(draft){
     );
     return widgets;
 }
-function riverOpenStyleEditorV09163(){
+function riverOpenStyleEditorV09163(opts){
     if(riverStyleEditorOpenV09163||generationInProgress||waterfallBuildBusy||waterfallWizardBusy||boardwalkWizardBusyV09138||riverUndoBusyV09146)return;
     if(typeof ui==="undefined"||!ui||typeof ui.openWindow!=="function")return;
     if(typeof riverCloseStyleInfoDialogV09163==="function")riverCloseStyleInfoDialogV09163();
     var existing=ui.getWindow(STYLE_EDITOR_WINDOW_CLASS_V09163);
     if(existing&&!(typeof riverClosingPopupSetV09169!=="undefined"&&riverClosingPopupSetV09169[STYLE_EDITOR_WINDOW_CLASS_V09163])){existing.bringToFront();return;}
     cancelDrawingTool();
-    var active=riverGetActiveStyleV09163();
-    if(active&&active.baseKey==="none")return;
-    var backup=riverCloneStyleEntryV09163(active);
-    riverWriteGlobalsIntoStyleV09163(backup);
-    riverStyleDraftBackupV09163={activeStyleId:active.id,snapshot:backup};
-    riverStyleDraftV09163=riverCloneStyleEntryV09163(backup);
-    riverStyleDraftActiveV09163=true;
-    riverStyleEditorOpenV09163=true;
-    riverStyleDraftErrorV09163="";
-    riverApplyStyleToGlobalsV09163(riverStyleDraftV09163);
-    var winH=riverStyleDraftV09163.baseKey==="riverwalk"?316:338;
+    var isTerrain=(opts&&opts.target==="terrain");
+    if(isTerrain){
+        var tStyle=tfFindTerrainStyleByIdV09187(opts.styleId);
+        if(!tStyle||tStyle.baseKey==="none")return;
+        var rgBackup=tfSnapshotRiverGlobalsForTerrainEditV09187();
+        riverStyleEditorTargetV09187="terrain";
+        tfEditingStyleBandIdxV09187=(typeof opts.zoneIndex==="number")?opts.zoneIndex:null;
+        riverStyleDraftBackupV09163={riverGlobals:rgBackup};
+        riverStyleDraftV09163=tfCloneTerrainStyleV09187(tStyle);
+        riverStyleDraftActiveV09163=true;
+        riverStyleEditorOpenV09163=true;
+        riverStyleDraftErrorV09163="";
+        tfApplyTerrainStyleToGlobalsV09187(riverStyleDraftV09163);
+    }else{
+        riverStyleEditorTargetV09187="river";
+        tfEditingStyleBandIdxV09187=null;
+        var active=riverGetActiveStyleV09163();
+        if(active&&active.baseKey==="none")return;
+        var backup=riverCloneStyleEntryV09163(active);
+        riverWriteGlobalsIntoStyleV09163(backup);
+        riverStyleDraftBackupV09163={activeStyleId:active.id,snapshot:backup};
+        riverStyleDraftV09163=riverCloneStyleEntryV09163(backup);
+        riverStyleDraftActiveV09163=true;
+        riverStyleEditorOpenV09163=true;
+        riverStyleDraftErrorV09163="";
+        riverApplyStyleToGlobalsV09163(riverStyleDraftV09163);
+    }
+    var winH=(!isTerrain&&riverStyleDraftV09163.baseKey==="riverwalk")?316:338;
     var desc={
         classification:STYLE_EDITOR_WINDOW_CLASS_V09163,
-        title:"Edit Style - "+riverStyleDraftV09163.name,
+        title:(isTerrain?"Edit Terrain Style - ":"Edit Style - ")+riverStyleDraftV09163.name,
         width:340,
         height:winH,
         colours:[9,9,9],
@@ -13982,12 +14366,12 @@ function riverOpenStyleEditorV09163(){
             try{riverCloseStyleEditorV09163(false);}finally{riverStyleDraftClosingV09163=false;}
         }
     };
-    var mainWin=ui.getWindow(WINDOW_CLASS);
-    if(mainWin&&typeof mainWin.x==="number"&&typeof mainWin.y==="number"){
-        var targetX=mainWin.x+mainWin.width+6;
-        var targetY=Math.max(30,mainWin.y);
+    var anchorWin=isTerrain?(ui.getWindow(TF_ZONES_WINDOW_CLASS_V09187)||ui.getWindow(WINDOW_CLASS)):ui.getWindow(WINDOW_CLASS);
+    if(anchorWin&&typeof anchorWin.x==="number"&&typeof anchorWin.y==="number"){
+        var targetX=anchorWin.x+anchorWin.width+6;
+        var targetY=Math.max(30,anchorWin.y);
         if(typeof ui.width==="number"&&targetX+desc.width>ui.width-8){
-            targetX=Math.max(8,mainWin.x-desc.width-6);
+            targetX=Math.max(8,anchorWin.x-desc.width-6);
         }
         if(typeof ui.height==="number"&&targetY+desc.height>ui.height-8){
             targetY=Math.max(30,ui.height-desc.height-8);
@@ -14002,8 +14386,9 @@ function riverRefreshStyleEditorWindowV09163(){
     if(typeof ui==="undefined"||!ui||typeof ui.getWindow!=="function")return;
     var styleWin=ui.getWindow(STYLE_EDITOR_WINDOW_CLASS_V09163);
     if(!styleWin||!riverStyleDraftV09163)return;
+    var isTerrainTarget=(riverStyleEditorTargetV09187==="terrain");
     var draft=riverStyleDraftV09163;
-    var isPathwaysWalls=(draft.baseKey==="riverwalk");
+    var isPathwaysWalls=(!isTerrainTarget&&draft.baseKey==="riverwalk");
     var dualStyle=isPathwaysWalls?null:draft.baseKey;
     var nameBox=styleWin.findWidget("styleEditorNameBox");
     if(nameBox){
@@ -14011,9 +14396,10 @@ function riverRefreshStyleEditorWindowV09163(){
         nameBox.isDisabled=!!draft.isBuiltIn||generationInProgress;
     }
     var baseLbl=styleWin.findWidget("styleEditorBaseLabel");
-    if(baseLbl)baseLbl.text=riverGetStyleBaseDescriptionV09163(draft);
-    var tempSnap=riverCloneStyleEntryV09163(draft);
-    riverWriteGlobalsIntoStyleV09163(tempSnap);
+    if(baseLbl)baseLbl.text=riverGetStyleBaseDescriptionV09163(draft,isTerrainTarget);
+    var tempSnap=isTerrainTarget?tfCloneTerrainStyleV09187(draft):riverCloneStyleEntryV09163(draft);
+    if(isTerrainTarget)tfWriteGlobalsIntoTerrainStyleV09187(tempSnap);
+    else riverWriteGlobalsIntoStyleV09163(tempSnap);
     var missing=riverCheckMissingStyleObjectsV09163(tempSnap);
     var missLbl=styleWin.findWidget("styleEditorMissingLabel");
     if(missLbl){
@@ -14086,7 +14472,7 @@ function riverRefreshStyleEditorWindowV09163(){
     }else if(typeof refreshRockyShoreControlsV09149==="function"){
         refreshRockyShoreControlsV09149(styleWin,dualStyle);
     }
-    refreshNumericOption(styleWin,"landscapingWidth");
+    if(!isTerrainTarget)refreshNumericOption(styleWin,"landscapingWidth");
     var cancelBtn=styleWin.findWidget("styleEditorCancelButton");if(cancelBtn)cancelBtn.isDisabled=generationInProgress;
     var saveAsBtn=styleWin.findWidget("styleEditorSaveAsButton");if(saveAsBtn)saveAsBtn.isDisabled=generationInProgress;
     var saveBtn=styleWin.findWidget("styleEditorSaveButton");if(saveBtn)saveBtn.isDisabled=generationInProgress;
@@ -14142,6 +14528,45 @@ function riverDeleteActiveStyleWithConfirmV09163(){
             persistStyleCatalogOnlyV09163();
             statusText='Deleted style "'+active.name+'".';
             log('CUSTOM STYLE DELETED: "'+active.name+'"; active style set to "'+riverGetActiveStyleV09163().name+'".');
+            refreshWindow();
+        }
+    );
+}
+function tfDeleteTerrainStyleWithConfirmV09187(styleId, bandIdx){
+    if(riverStyleEditorOpenV09163||generationInProgress||tfWorkingBusyV09175||tfSceneryConfirmBusyV09175)return;
+    var target=tfFindTerrainStyleByIdV09187(styleId);
+    if(!target||target.isBuiltIn||target.baseKey==="none")return;
+    riverShowConfirmDialogV09147(
+        "Delete Terrain Style",
+        'Are you sure you want to delete custom terrain style "'+target.name+'"?',
+        "",
+        "Delete",
+        function(){
+            var targetIdx=-1;
+            for(var i=0;i<tfTerrainStylesV09187.length;i++){
+                if(tfTerrainStylesV09187[i].id===target.id){targetIdx=i;break;}
+            }
+            if(targetIdx<0)return;
+            var fallbackId=(target.copiedFromId&&tfFindTerrainStyleByIdV09187(target.copiedFromId))
+                ? target.copiedFromId
+                : "grassy";
+            for(var ci=0;ci<tfTerrainStylesV09187.length;ci++){
+                if(tfTerrainStylesV09187[ci].copiedFromId===target.id){
+                    tfTerrainStylesV09187[ci].copiedFromId=target.copiedFromId||null;
+                }
+            }
+            tfTerrainStylesV09187.splice(targetIdx,1);
+            for(var bi=0;bi<4;bi++){
+                if(tfBandStyleIdsV09187[bi]===target.id)tfBandStyleIdsV09187[bi]=fallbackId;
+            }
+            if(tfSingleStyleIdV09187===target.id)tfSingleStyleIdV09187=fallbackId;
+            if(typeof bandIdx==="number"&&bandIdx>=0&&bandIdx<4&&tfBandStyleIdsV09187[bandIdx]===target.id){
+                tfBandStyleIdsV09187[bandIdx]=fallbackId;
+            }
+            persistStyleCatalogOnlyV09163();
+            tfStatusTextV09175='Deleted terrain style "'+target.name+'".';
+            log('CUSTOM TERRAIN STYLE DELETED: "'+target.name+'"; fallback="'+fallbackId+'".');
+            if(typeof tfRefreshZonesWindowV09187==="function")tfRefreshZonesWindowV09187();
             refreshWindow();
         }
     );
@@ -14276,6 +14701,12 @@ function refreshWindow() {
         refreshNumericOption(win,"riverWidth");
         refreshNumericOption(win,"riverDepth");
         refreshNumericOption(win,"waterLevel");
+    }
+    if (typeof tfRefreshWindowWidgetsV09175 === "function") {
+        tfRefreshWindowWidgetsV09175(win, modalLocked);
+    }
+    if (typeof tfRefreshZonesWindowV09187 === "function") {
+        tfRefreshZonesWindowV09187();
     }
     riverRefreshStyleEditorWindowV09163();
     if(typeof riverRefreshUndoPickerButtonsV09169==="function")riverRefreshUndoPickerButtonsV09169();
@@ -16316,7 +16747,7 @@ function openVisualObjectPickerV09126(config) {
                 ? config.resolvePreviewImage(item)
                 : item.baseImageId;
             if (typeof imgId === "number") btn.image = imgId;
-            else btn.text = String(item.name || "").slice(0, 6);
+            else btn.text = item.shortText || String(item.name || "").slice(0, 6);
             widgets.push(btn);
         })(pageItems[i], i, startIdx + i);
     }
@@ -16379,7 +16810,7 @@ function openVisualObjectPickerV09126(config) {
         },
         widgets: widgets
     };
-    var anchorWin = ui.getWindow(STYLE_EDITOR_WINDOW_CLASS_V09163) || ui.getWindow(WINDOW_CLASS);
+    var anchorWin = ui.getWindow(STYLE_EDITOR_WINDOW_CLASS_V09163) || ui.getWindow(TF_ZONES_WINDOW_CLASS_V09187) || ui.getWindow(WINDOW_CLASS);
     if (anchorWin && typeof anchorWin.x === "number" && typeof anchorWin.y === "number") {
         var targetX = anchorWin.x + anchorWin.width + 6;
         var targetY = Math.max(30, anchorWin.y + 40);
@@ -16684,7 +17115,7 @@ function openTropicalTreePickerV09140(requestedPage, mode) {
         },
         widgets: widgets
     };
-    var anchorWin = ui.getWindow(STYLE_EDITOR_WINDOW_CLASS_V09163) || ui.getWindow(WINDOW_CLASS);
+    var anchorWin = ui.getWindow(STYLE_EDITOR_WINDOW_CLASS_V09163) || ui.getWindow(TF_ZONES_WINDOW_CLASS_V09187) || ui.getWindow(WINDOW_CLASS);
     if (anchorWin && typeof anchorWin.x === "number" && typeof anchorWin.y === "number") {
         var targetX = anchorWin.x + anchorWin.width + 6;
         var targetY = Math.max(30, anchorWin.y + 40);
@@ -16789,6 +17220,7 @@ function cancelDrawingTool() {
     lastValidDragMapCoords = null;
     riverFinishPointChainV09160(!riverPreviewDismissedAfterBuild);
     cancelEraseToolV09155();
+    if (typeof tfCancelOwnToolsOnlyV09175 === "function") tfCancelOwnToolsOnlyV09175();
     if (typeof ui !== "undefined" && ui && ui.tool && ui.tool.id === TOOL_ID) {
         ui.tool.cancel();
     }
@@ -17091,25 +17523,41 @@ function waterfallWallExists(x,y,z,edge,objectIndex) {
     return false;
 }
 
+function getMainWindowTabHeightV09175(tabName) {
+    if (tabName === "info") return MAIN_WINDOW_INFO_HEIGHT;
+    if (tabName === "terraform") {
+        if (typeof tfGetMainTerraformTabHeightV09189 === "function") return tfGetMainTerraformTabHeightV09189();
+        return tfElevationBandsEnabledV09185
+            ? MAIN_WINDOW_TERRAFORM_HEIGHT_V09175
+            : MAIN_WINDOW_TERRAFORM_SINGLE_HEIGHT_V09185;
+    }
+    return getRiverTabWindowHeight();
+}
+
 function handleMainWindowTabChange(win) {
     var targetWin = win || ui.getWindow(WINDOW_CLASS);
-    var nextTab = (targetWin && targetWin.tabIndex === 1) ? "info" : "river";
+    var tabIdx = targetWin ? targetWin.tabIndex : 0;
+    var nextTab = tabIdx === 2 ? "info" : (tabIdx === 1 ? "terraform" : "river");
     activeTab = nextTab;
+    cancelDrawingTool();
     if (activeTab === "info") {
-        if (ui.tool && ui.tool.id === TOOL_ID) cancelDrawingTool();
         restoreOriginalTileSelection();
+    } else if (activeTab === "terraform") {
+        if (typeof tfApplyTileSelectionV09175 === "function") tfApplyTileSelectionV09175();
     } else if (riverPoints.length > 0 && !riverPreviewDismissedAfterBuild) {
         applyPathHighlight();
+    } else {
+        restoreOriginalTileSelection();
     }
     if (targetWin) {
-        targetWin.height = activeTab === "info" ? MAIN_WINDOW_INFO_HEIGHT : getRiverTabWindowHeight();
+        targetWin.height = getMainWindowTabHeightV09175(activeTab);
     }
     refreshWindow();
 }
 
 function switchTab(tab) {
-    if (tab !== "river" && tab !== "info") return;
-    var targetIndex = tab === "info" ? 1 : 0;
+    if (tab !== "river" && tab !== "terraform" && tab !== "info") return;
+    var targetIndex = tab === "info" ? 2 : (tab === "terraform" ? 1 : 0);
     activeTab = tab;
     var win = ui.getWindow(WINDOW_CLASS);
     if (win) {
@@ -23276,10 +23724,3157 @@ function buildInfoTabWidgets() {
         { type:"label", x:16, y:189, width:308, height:14, text:"3. Click Build River, then configure waterfalls." },
 
         { type:"groupbox", x:8, y:219, width:324, height:64, text:"Latest Changes" },
-        { type:"label", x:16, y:235, width:308, height:14, text:"v"+PLUGIN_VERSION+": Modal Edit Style popup," },
-        { type:"label", x:16, y:251, width:308, height:14, text:"custom Save As styles, and preset defaults." },
+        { type:"label", x:16, y:235, width:308, height:14, text:"v"+PLUGIN_VERSION+": Zones & Styles modal popup, auto edge" },
+        { type:"label", x:16, y:251, width:308, height:14, text:"cliff walls, Apply Scenery with Undo & 1:1-50:1 slopes." },
         { type:"label", x:16, y:267, width:308, height:14, text:"See CHANGELOG.md on GitHub for full history." }
     ];
+}
+
+// --- Terraforming Tab (v0.9175 prototype) ---
+var TF_BRUSH_MIN_SIZE_V09175 = 1;
+var TF_BRUSH_MAX_SIZE_V09175 = 64;
+var TF_SLOPE_MIN_V09175 = 1;
+var TF_SLOPE_MAX_V09175 = 50;
+var TF_UNDO_MAX_STACK_V09175 = 10;
+var TF_SELECTION_HISTORY_MAX_V09175 = 25;
+var TF_HEIGHT_MIN_V09175 = 2;
+var TF_HEIGHT_MAX_V09175 = 250;
+var TF_BAND_MIN_LEVEL_V09185 = 1;
+var TF_BAND_MAX_LEVEL_V09185 = 124;
+var TF_BAND_DEFAULT_LEVELS_V09185 = [19, 13, 9];
+var TF_BAND_ZONE_LABELS_V09185 = ["Top:", "High:", "Mid:", "Base:"];
+var TF_BAND_SWATCH_BTN_W_V09185 = 42;
+var TF_BAND_SWATCH_BTN_H_V09185 = 34;
+var TF_BAND_SWATCH_CANVAS_W_V09185 = 38;
+var TF_BAND_SWATCH_CANVAS_H_V09185 = 30;
+var TF_DRAG_PIXELS_PER_STEP_V09175 = 10;
+var TF_CURVE_PRESETS_V09181 = [
+    { id: "very_steep", label: "Very Steep", exp: 0.25 },
+    { id: "steep", label: "Steep", exp: 0.5 },
+    { id: "linear", label: "Linear", exp: 1.0 },
+    { id: "gentle", label: "Gentle", exp: 1.6 },
+    { id: "wide_base", label: "Wide Base", exp: 2.4 }
+];
+var TF_CURVE_EXPONENTS_V09181 = {
+    very_steep: 0.25,
+    steep: 0.5,
+    linear: 1.0,
+    gentle: 1.6,
+    wide_base: 2.4
+};
+
+var tfBrushWidthV09175 = 3;
+var tfBrushLengthV09175 = 3;
+var tfSlopeRatioV09175 = 1;
+var tfBaseSlopeRatioV09179 = 1;
+var tfSlopeCurveV09181 = "linear";
+var tfTopShapeV09175 = "rounded";
+var tfGroundStyleIdV09175 = "";
+var tfWallStyleIdV09177 = "";
+var tfElevationBandsEnabledV09185 = true;
+var tfBandsNaturalEdgesV09185 = true;
+var tfZonesMasterEnabledV09189 = true;
+var tfBandEnabledV09189 = [true, true, true, true];
+var tfBandLevelsV09185 = [19, 13, 9];
+var tfBandGroundIdsV09185 = ["", "", "", ""];
+var tfBandWallIdsV09185 = ["", "", "", ""];
+var tfBandsInitializedV09185 = false;
+var tfLiveSculptUndoRefV09185 = null;
+var tfSelectedTileMapV09175 = {};
+var tfSelectedTileListV09175 = [];
+var tfUiTileCoordsV09175 = [];
+var tfSelectionHistoryV09175 = [];
+var tfUndoStackV09175 = [];
+var tfIsSelectingV09175 = false;
+var tfIsErasingV09175 = false;
+var tfIsElevatingV09175 = false;
+var tfBrushDragActiveV09175 = false;
+var tfElevateDragActiveV09175 = false;
+var tfElevateDragStateV09175 = null;
+var tfSceneryConfirmBusyV09175 = false;
+var tfSceneryConfirmInternalCloseV09175 = false;
+var tfPendingSceneryConfirmV09175 = null;
+var tfWorkingBusyV09175 = false;
+var tfStatusTextV09175 = "Select land, then drag up/down with Change Elevation.";
+var tfSlopeTableV09175 = null;
+
+function tfEnsureSlopeTableV09175() {
+    if (tfSlopeTableV09175) return tfSlopeTableV09175;
+    var masks = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 23, 27, 29, 30];
+    var out = [];
+    for (var i = 0; i < masks.length; i++) {
+        var sl = masks[i];
+        out.push({
+            slope: sl,
+            isSteep: (sl & 16) !== 0,
+            deltas: [
+                rwbWJCorner(0, sl, 0),
+                rwbWJCorner(0, sl, 1),
+                rwbWJCorner(0, sl, 2),
+                rwbWJCorner(0, sl, 3)
+            ]
+        });
+    }
+    tfSlopeTableV09175 = out;
+    return out;
+}
+
+/** Resolve four corner baseHeight units [c0, c1, c2, c3] into a valid OpenRCT2 { baseHeight, slope }. */
+function tfResolveTileProfileFromCornersV09175(corners) {
+    var table = tfEnsureSlopeTableV09175();
+    var c0 = clamp(Math.round(corners[0]), TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
+    var c1 = clamp(Math.round(corners[1]), TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
+    var c2 = clamp(Math.round(corners[2]), TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
+    var c3 = clamp(Math.round(corners[3]), TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
+    var minH = Math.min(c0, c1, c2, c3);
+    var maxH = Math.max(c0, c1, c2, c3);
+    var i;
+    if (maxH === minH) return { baseHeight: minH, slope: 0 };
+    if (maxH - minH <= 4) {
+        var d0 = c0 - minH, d1 = c1 - minH, d2 = c2 - minH, d3 = c3 - minH;
+        for (i = 0; i < table.length; i++) {
+            var e = table[i];
+            if (e.deltas[0] === d0 && e.deltas[1] === d1 && e.deltas[2] === d2 && e.deltas[3] === d3) {
+                return { baseHeight: minH, slope: e.slope };
+            }
+        }
+    }
+    var best = { baseHeight: minH, slope: 0 };
+    var bestScore = Infinity;
+    var lowBase = Math.max(TF_HEIGHT_MIN_V09175, minH - 2);
+    var highBase = Math.min(TF_HEIGHT_MAX_V09175, maxH);
+    for (var base = lowBase; base <= highBase; base += 2) {
+        for (i = 0; i < table.length; i++) {
+            var cand = table[i];
+            var p0 = base + cand.deltas[0] - c0;
+            var p1 = base + cand.deltas[1] - c1;
+            var p2 = base + cand.deltas[2] - c2;
+            var p3 = base + cand.deltas[3] - c3;
+            var score = p0 * p0 + p1 * p1 + p2 * p2 + p3 * p3 + (cand.isSteep ? 0.05 : 0) + (cand.slope > 0 ? 0.001 : 0);
+            if (score < bestScore) {
+                bestScore = score;
+                best = { baseHeight: base, slope: cand.slope };
+            }
+        }
+    }
+    return best;
+}
+
+function tfKeepItemV09177() {
+    return { label: "-Keep Current-", name: "-Keep Current-", shortText: "Keep", identifier: "", index: -1, isKeep: true, baseImageId: null };
+}
+
+/** Enumerate loaded terrain_surface or terrain_edge options without hardcoding park slots. */
+function tfGetAvailableTerrainObjectsV09177(objectType, excludeVoid) {
+    var list = [tfKeepItemV09177()];
+    if (typeof objectManager === "undefined" || !objectManager || typeof objectManager.getAllObjects !== "function") {
+        return list;
+    }
+    var objs;
+    try { objs = objectManager.getAllObjects(objectType) || []; }
+    catch (_err) { objs = []; }
+    for (var i = 0; i < objs.length; i++) {
+        var o = objs[i];
+        if (!o || typeof o.index !== "number") continue;
+        var id = typeof o.identifier === "string" ? o.identifier : "";
+        var rawName = (o.name && String(o.name).trim()) ? String(o.name).trim() : "";
+        if (excludeVoid && (/\bvoid\b/i.test(id) || /\bvoid\b/i.test(rawName))) continue;
+        var displayName = rawName;
+        if (!displayName) {
+            var tail = id.split(".").pop() || (objectType + " #" + o.index);
+            displayName = tail.replace(/_/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+        }
+        list.push({
+            label: displayName,
+            name: displayName,
+            identifier: id,
+            index: o.index,
+            isKeep: false,
+            baseImageId: typeof o.baseImageId === "number" ? o.baseImageId : null
+        });
+    }
+    return list;
+}
+
+function tfGetAvailableGroundStylesV09175() {
+    return tfGetAvailableTerrainObjectsV09177("terrain_surface", false);
+}
+
+function tfGetAvailableWallStylesV09177() {
+    return tfGetAvailableTerrainObjectsV09177("terrain_edge", true);
+}
+
+function tfMatchTerrainObjectIdV09185(options, patterns) {
+    for (var pi = 0; pi < patterns.length; pi++) {
+        var re = patterns[pi];
+        for (var i = 1; i < options.length; i++) {
+            var cand = options[i];
+            if (re.test(cand.identifier || "") || re.test(cand.label || "")) return cand.identifier;
+        }
+    }
+    return "";
+}
+
+function tfEnsureBandDefaultsV09185(groundOpts, wallOpts) {
+    if (tfBandsInitializedV09185) return;
+    var gOpts = groundOpts || tfGetAvailableGroundStylesV09175();
+    var wOpts = wallOpts || tfGetAvailableWallStylesV09177();
+    if (gOpts.length <= 1 && wOpts.length <= 1) return;
+    var gPatterns = [
+        [/snow|ice/i],
+        [/\brock\b/i, /rock/i],
+        [/grass_clumps|clumps|dirt_grass/i, /\bdirt\b/i],
+        [/terrain_surface\.grass$/i, /^grass$/i, /grass/i]
+    ];
+    var wPatterns = [
+        [/\brock\b/i, /rock/i],
+        [/\brock\b/i, /rock/i],
+        [/\bdirt\b/i, /dirt|earth|mud/i],
+        [/\bdirt\b/i, /dirt|earth|mud/i]
+    ];
+    for (var i = 0; i < 4; i++) {
+        if (!tfBandGroundIdsV09185[i]) tfBandGroundIdsV09185[i] = tfMatchTerrainObjectIdV09185(gOpts, gPatterns[i]);
+        if (!tfBandWallIdsV09185[i]) tfBandWallIdsV09185[i] = tfMatchTerrainObjectIdV09185(wOpts, wPatterns[i]);
+    }
+    tfBandsInitializedV09185 = true;
+}
+
+function tfResolveObjectByIdV09185(opts, id) {
+    if (!id) return { selectedIndex: 0, active: opts[0] };
+    for (var i = 1; i < opts.length; i++) {
+        if (opts[i].identifier === id) return { selectedIndex: i, active: opts[i] };
+    }
+    return { selectedIndex: 0, active: opts[0] };
+}
+
+function tfResolveSelectedGroundStyleV09175() {
+    var opts = tfGetAvailableGroundStylesV09175();
+    var res = tfResolveObjectByIdV09185(opts, tfGroundStyleIdV09175);
+    if (res.selectedIndex === 0 && tfGroundStyleIdV09175) tfGroundStyleIdV09175 = "";
+    return { options: opts, selectedIndex: res.selectedIndex, active: res.active };
+}
+
+function tfResolveSelectedWallStyleV09177() {
+    var opts = tfGetAvailableWallStylesV09177();
+    var res = tfResolveObjectByIdV09185(opts, tfWallStyleIdV09177);
+    if (res.selectedIndex === 0 && tfWallStyleIdV09177) tfWallStyleIdV09177 = "";
+    return { options: opts, selectedIndex: res.selectedIndex, active: res.active };
+}
+
+function tfResolveAllBandsV09185() {
+    var gOpts = tfGetAvailableGroundStylesV09175();
+    var wOpts = tfGetAvailableWallStylesV09177();
+    tfEnsureBandDefaultsV09185(gOpts, wOpts);
+    var bands = [];
+    for (var i = 0; i < 4; i++) {
+        var gRes = tfResolveObjectByIdV09185(gOpts, tfBandGroundIdsV09185[i]);
+        var wRes = tfResolveObjectByIdV09185(wOpts, tfBandWallIdsV09185[i]);
+        bands.push({
+            groundOpts: gOpts,
+            wallOpts: wOpts,
+            groundSelectedIndex: gRes.selectedIndex,
+            wallSelectedIndex: wRes.selectedIndex,
+            groundActive: gRes.active,
+            wallActive: wRes.active,
+            groundIndex: gRes.active ? gRes.active.index : -1,
+            wallIndex: wRes.active ? wRes.active.index : -1
+        });
+    }
+    return bands;
+}
+
+/** Deterministic 2-octave spatial noise (~ +/- 2.0 terrain levels) for natural organic band borders. */
+function tfBandEdgeNoiseLevelsV09185(tx, ty) {
+    if (!tfBandsNaturalEdgesV09185) return 0;
+    var cx = Math.floor(tx / 3), cy = Math.floor(ty / 3);
+    var hCoarse = (((cx * 73856093) ^ (cy * 19349663) ^ ((cx + cy) * 83492791)) >>> 0) % 1000;
+    var hFine = (((tx * 49979687) ^ (ty * 67867967) ^ ((tx - ty) * 32452843)) >>> 0) % 1000;
+    var coarse = (hCoarse / 999 - 0.5) * 2.6;
+    var fine = (hFine / 999 - 0.5) * 1.4;
+    return coarse + fine;
+}
+
+function tfPickBandIndexForTileV09185(tx, ty, baseHeight, slope) {
+    var slopeSteps = slope ? ((slope & 16) ? 2 : 1) : 0;
+    var effLevel = (baseHeight + slopeSteps) / 2 + tfBandEdgeNoiseLevelsV09185(tx, ty);
+    if (tfBandEnabledV09189[0] && effLevel > tfBandLevelsV09185[0]) return 0; // Top
+    if (tfBandEnabledV09189[1] && effLevel > tfBandLevelsV09185[1]) return 1; // High
+    if (tfBandEnabledV09189[2] && effLevel > tfBandLevelsV09185[2]) return 2; // Mid
+    return 3; // Base
+}
+
+/** Automatically use the next lower enabled band's cliff/wall style on tiles closest to that lower zone (rim/border tiles). */
+function tfResolveWallBandIndexV09187(tx, ty, bandIdx, baseHeight, slope, neighborLookup) {
+    if (bandIdx >= 3) return bandIdx;
+    var slopeSteps = slope ? ((slope & 16) ? 2 : 1) : 0;
+    var effLevel = (baseHeight + slopeSteps) / 2 + tfBandEdgeNoiseLevelsV09185(tx, ty);
+    var closestToLower = effLevel <= tfBandLevelsV09185[bandIdx] + 1.0;
+    if (!closestToLower && typeof neighborLookup === "function") {
+        var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        for (var d = 0; d < 4; d++) {
+            var nb = neighborLookup(tx + dirs[d][0], ty + dirs[d][1]);
+            if (!nb) continue;
+            var nBand = tfPickBandIndexForTileV09185(tx + dirs[d][0], ty + dirs[d][1], nb.baseHeight, nb.slope || 0);
+            if (nBand > bandIdx) {
+                closestToLower = true;
+                break;
+            }
+        }
+    }
+    if (!closestToLower) return bandIdx;
+    for (var nextB = bandIdx + 1; nextB <= 3; nextB++) {
+        if (nextB === 3) return 3;
+        if (tfBandEnabledV09189[nextB] && tfBandLevelsV09185[nextB] < tfBandLevelsV09185[bandIdx]) return nextB;
+    }
+    return 3;
+}
+
+function tfResolveTilePaintV09185(tx, ty, baseHeight, slope, singleGroundIdx, singleWallIdx, resolvedBands, neighborLookup) {
+    if (!tfZonesMasterEnabledV09189) {
+        return { groundIndex: -1, wallIndex: -1 };
+    }
+    if (tfElevationBandsEnabledV09185 && resolvedBands && resolvedBands.length === 4) {
+        var bandIdx = tfPickBandIndexForTileV09185(tx, ty, baseHeight, slope);
+        var b = resolvedBands[bandIdx];
+        var wallBandIdx = tfResolveWallBandIndexV09187(tx, ty, bandIdx, baseHeight, slope, neighborLookup);
+        var wBand = resolvedBands[wallBandIdx];
+        var chosenWall = (wBand && wBand.wallIndex >= 0) ? wBand.wallIndex : b.wallIndex;
+        return { groundIndex: b.groundIndex, wallIndex: chosenWall };
+    }
+    return {
+        groundIndex: typeof singleGroundIdx === "number" ? singleGroundIdx : -1,
+        wallIndex: typeof singleWallIdx === "number" ? singleWallIdx : -1
+    };
+}
+
+function tfShortLabelV09185(text, maxChars) {
+    var s = String(text || "");
+    if (s === "-Keep Current-") return "Keep";
+    if (s.length <= maxChars) return s;
+    return s.slice(0, Math.max(1, maxChars - 1)).replace(/\s+$/, "") + ".";
+}
+
+function tfGetTerrainSwatchPreviewImageIdV09177(item, cachePrefix, widthPx, heightPx) {
+    if (!item) return null;
+    if (item.isKeep) {
+        var hasMgr = typeof ui !== "undefined" && ui && ui.imageManager &&
+            typeof ui.imageManager.allocate === "function" &&
+            typeof ui.imageManager.draw === "function";
+        if (!hasMgr) return null;
+        var W = widthPx || SWATCH_CANVAS_W;
+        var H = heightPx || SWATCH_CANVAS_H;
+        var cacheKey = (cachePrefix || "tf") + ":keep:" + W + "x" + H;
+        if (riverStaticPreviewCacheV09140[cacheKey]) return riverStaticPreviewCacheV09140[cacheKey].id;
+        var range;
+        try { range = ui.imageManager.allocate(1); } catch (_err) { return null; }
+        if (!range || typeof range.start !== "number") return null;
+        var imgId = range.start;
+        try {
+            ui.imageManager.draw(imgId, { width: W, height: H }, function (g) {
+                g.fill = 0;
+                g.clear();
+                g.colour = 0;
+                var sz = typeof g.measureText === "function" ? g.measureText("Keep") : { width: 26, height: 10 };
+                g.text("{BLACK}Keep", Math.max(0, Math.floor((W - sz.width) / 2)), Math.max(0, Math.floor((H - sz.height) / 2)));
+            });
+        } catch (_drawErr) {
+            try { ui.imageManager.free(range); } catch (_ignore) {}
+            return null;
+        }
+        riverStaticPreviewCacheV09140[cacheKey] = { id: imgId, range: range };
+        return imgId;
+    }
+    return riverGetStaticSwatchPreviewImageIdV09140(item, cachePrefix, widthPx, heightPx);
+}
+
+function tfOpenTerrainVisualPickerV09177(kind, bandIdx) {
+    var isWall = kind === "wall";
+    var hasBand = typeof bandIdx === "number" && bandIdx >= 0 && bandIdx < 4;
+    var zoneTitle = hasBand ? TF_BAND_ZONE_LABELS_V09185[bandIdx].replace(":", "") + " " : "";
+    var title = zoneTitle + (isWall ? "Cliff / Wall Texture" : "Ground Texture");
+    var existing = (typeof ui !== "undefined" && ui && typeof ui.getWindow === "function")
+        ? ui.getWindow(VISUAL_PICKER_WINDOW_CLASS) : null;
+    if (existing && existing.title === title) {
+        closeVisualObjectPickerV09126();
+        return null;
+    }
+    var opts, selIdx;
+    if (hasBand) {
+        var bands = tfResolveAllBandsV09185();
+        opts = isWall ? bands[bandIdx].wallOpts : bands[bandIdx].groundOpts;
+        selIdx = isWall ? bands[bandIdx].wallSelectedIndex : bands[bandIdx].groundSelectedIndex;
+    } else {
+        var res = isWall ? tfResolveSelectedWallStyleV09177() : tfResolveSelectedGroundStyleV09175();
+        opts = res.options;
+        selIdx = res.selectedIndex;
+    }
+    if (!opts.length) return null;
+    var prefix = (hasBand ? ("tf-b" + bandIdx + "-") : "tf-") + (isWall ? "wall-pick" : "ground-pick");
+    return openVisualObjectPickerV09126({
+        title: title,
+        items: opts,
+        selectedIndex: selIdx,
+        maxCols: 6,
+        maxRows: 4,
+        cellWidth: PICKER_CELL_WIDTH,
+        cellHeight: PICKER_CELL_HEIGHT,
+        resolvePreviewImage: function (item) {
+            return tfGetTerrainSwatchPreviewImageIdV09177(item, prefix, PICKER_CANVAS_W, PICKER_CANVAS_H);
+        },
+        onSelect: function (item) {
+            var nextId = (item && !item.isKeep) ? item.identifier : "";
+            var labelText = nextId ? item.label : "-Keep Current-";
+            if (hasBand) {
+                tfBandsInitializedV09185 = true;
+                if (isWall) tfBandWallIdsV09185[bandIdx] = nextId;
+                else tfBandGroundIdsV09185[bandIdx] = nextId;
+                tfRepaintLiveSculptV09185(zoneTitle + (isWall ? "wall" : "ground") + " -> " + labelText);
+            } else {
+                if (isWall) {
+                    tfWallStyleIdV09177 = nextId;
+                    tfRepaintLiveSculptV09185("Wall -> " + labelText);
+                } else {
+                    tfGroundStyleIdV09175 = nextId;
+                    tfRepaintLiveSculptV09185("Ground -> " + labelText);
+                }
+            }
+            maybeAutoSaveUserSettings();
+            refreshWindow();
+        }
+    });
+}
+
+function tfRepaintLiveSculptV09185(changeDesc) {
+    var rec = tfLiveSculptUndoRefV09185;
+    if (!rec || !rec.surfaces || !rec.surfaces.length) {
+        if (changeDesc) tfStatusTextV09175 = changeDesc + ".";
+        return 0;
+    }
+    var gRes = tfResolveSelectedGroundStyleV09175();
+    var wRes = tfResolveSelectedWallStyleV09177();
+    var singleG = gRes.active ? gRes.active.index : -1;
+    var singleW = wRes.active ? wRes.active.index : -1;
+    var bands = tfElevationBandsEnabledV09185 ? tfResolveAllBandsV09185() : null;
+    var neighborFn = function (nx, ny) { return getSurface(nx, ny); };
+    var updated = 0;
+    for (var i = 0; i < rec.surfaces.length; i++) {
+        var snap = rec.surfaces[i];
+        var sf = getSurface(snap.x, snap.y);
+        if (!sf) continue;
+        var paint = tfResolveTilePaintV09185(snap.x, snap.y, sf.baseHeight, sf.slope || 0, singleG, singleW, bands, neighborFn);
+        var nextStyle = paint.groundIndex >= 0 ? paint.groundIndex : snap.surfaceStyle;
+        var nextEdge = paint.wallIndex >= 0 ? paint.wallIndex : snap.edgeStyle;
+        var changed = false;
+        if (typeof nextStyle === "number" && nextStyle !== sf.surfaceStyle) {
+            sf.surfaceStyle = nextStyle;
+            changed = true;
+        }
+        if (typeof nextEdge === "number" && nextEdge !== sf.edgeStyle) {
+            sf.edgeStyle = nextEdge;
+            changed = true;
+        }
+        if (changed) updated++;
+    }
+    tfStatusTextV09175 = (changeDesc ? (changeDesc + " | ") : "") + "Repainted " + updated + " tile(s) live.";
+    return updated;
+}
+
+function tfAdjustBandThresholdV09185(bandIdx, delta) {
+    if (bandIdx < 0 || bandIdx > 2) return;
+    var next = clamp(tfBandLevelsV09185[bandIdx] + delta, TF_BAND_MIN_LEVEL_V09185, TF_BAND_MAX_LEVEL_V09185);
+    if (next === tfBandLevelsV09185[bandIdx]) return;
+    tfBandLevelsV09185[bandIdx] = next;
+    if (delta > 0) {
+        for (var up = bandIdx - 1; up >= 0; up--) {
+            if (tfBandLevelsV09185[up] < tfBandLevelsV09185[up + 1]) {
+                tfBandLevelsV09185[up] = tfBandLevelsV09185[up + 1];
+            }
+        }
+    } else {
+        for (var dn = bandIdx + 1; dn < 3; dn++) {
+            if (tfBandLevelsV09185[dn] > tfBandLevelsV09185[dn - 1]) {
+                tfBandLevelsV09185[dn] = tfBandLevelsV09185[dn - 1];
+            }
+        }
+    }
+    var zoneName = TF_BAND_ZONE_LABELS_V09185[bandIdx].replace(":", "");
+    tfRepaintLiveSculptV09185(zoneName + " > Lvl " + tfBandLevelsV09185[bandIdx]);
+    maybeAutoSaveUserSettings();
+    refreshWindow();
+}
+
+function tfGetCurveIndexV09181(curveId) {
+    for (var i = 0; i < TF_CURVE_PRESETS_V09181.length; i++) {
+        if (TF_CURVE_PRESETS_V09181[i].id === curveId) return i;
+    }
+    return 2; // Linear
+}
+
+function tfGetCurveExponentV09181(curveId) {
+    var exp = TF_CURVE_EXPONENTS_V09181[curveId];
+    return typeof exp === "number" ? exp : 1.0;
+}
+
+function tfGetSlopeHintV09175(peakRatio, baseRatio, curveId) {
+    var p = clamp(Math.round(Number(peakRatio) || 1), TF_SLOPE_MIN_V09175, TF_SLOPE_MAX_V09175);
+    var b = clamp(Math.round(Number(baseRatio) || 1), TF_SLOPE_MIN_V09175, TF_SLOPE_MAX_V09175);
+    if (p === b) {
+        return p <= 1 ? "1:1: Smooth hillside (no cliffs)" : (p + ":1: Straight terraced slope");
+    }
+    var preset = TF_CURVE_PRESETS_V09181[tfGetCurveIndexV09181(curveId)];
+    return p + ":1 -> " + b + ":1 (" + (p > b ? "Concave" : "Convex") + ", " + preset.label + ")";
+}
+
+function tfFormatBrushSummaryV09175() {
+    return "Brush: " + tfBrushWidthV09175 + "x" + tfBrushLengthV09175 +
+        " | Selected: " + tfSelectedTileListV09175.length + " tile(s)";
+}
+
+function tfRebuildSelectedTileListV09175() {
+    var keys = Object.keys(tfSelectedTileMapV09175);
+    var list = [];
+    var uiCoords = [];
+    for (var i = 0; i < keys.length; i++) {
+        var pt = tfSelectedTileMapV09175[keys[i]];
+        if (pt) {
+            list.push({ x: pt.x, y: pt.y, key: keys[i] });
+            uiCoords.push({ x: pt.x * TILE_SIZE, y: pt.y * TILE_SIZE });
+        }
+    }
+    tfSelectedTileListV09175 = list;
+    tfUiTileCoordsV09175 = uiCoords;
+    return list;
+}
+
+function tfApplyTileSelectionV09175() {
+    if (typeof ui === "undefined" || !ui || !ui.tileSelection) return;
+    if (tfSelectedTileListV09175.length > 0) {
+        captureOriginalTileSelection();
+        try {
+            ui.tileSelection.range = null;
+            if (tfUiTileCoordsV09175.length !== tfSelectedTileListV09175.length) {
+                var rebuilt = [];
+                for (var i = 0; i < tfSelectedTileListV09175.length; i++) {
+                    var pt = tfSelectedTileListV09175[i];
+                    rebuilt.push({ x: pt.x * TILE_SIZE, y: pt.y * TILE_SIZE });
+                }
+                tfUiTileCoordsV09175 = rebuilt;
+            }
+            ui.tileSelection.tiles = tfUiTileCoordsV09175.slice();
+        } catch (_err) {}
+    } else if (!tfIsSelectingV09175) {
+        restoreOriginalTileSelection();
+    } else {
+        try {
+            ui.tileSelection.range = null;
+            ui.tileSelection.tiles = [];
+        } catch (_err2) {}
+    }
+}
+
+function tfGetBrushBoundsV09175(cx, cy, w, h) {
+    var maxCoord = (typeof map !== "undefined" && map && map.size) ? map.size : { x: 256, y: 256 };
+    var minOx = -Math.floor((w - 1) / 2), maxOx = minOx + w - 1;
+    var minOy = -Math.floor((h - 1) / 2), maxOy = minOy + h - 1;
+    var x0 = Math.max(MAP_EDGE_MARGIN, cx + minOx);
+    var x1 = Math.min(maxCoord.x - MAP_EDGE_MARGIN - 1, cx + maxOx);
+    var y0 = Math.max(MAP_EDGE_MARGIN, cy + minOy);
+    var y1 = Math.min(maxCoord.y - MAP_EDGE_MARGIN - 1, cy + maxOy);
+    return { x0: x0, x1: x1, y0: y0, y1: y1 };
+}
+
+/** Stamp rectangular XxY brush over only tiles not covered by prevBounds to keep 64x64 drags responsive. */
+function tfStampBrushAtTileV09175(cx, cy, mode, prevBounds, strokeItems) {
+    var b = tfGetBrushBoundsV09175(cx, cy, tfBrushWidthV09175, tfBrushLengthV09175);
+    if (b.x0 > b.x1 || b.y0 > b.y1) return b;
+    function visitTile(tx, ty) {
+        var k = tx + "," + ty;
+        if (mode === "erase") {
+            if (tfSelectedTileMapV09175[k]) {
+                var removed = tfSelectedTileMapV09175[k];
+                delete tfSelectedTileMapV09175[k];
+                strokeItems.push({ x: removed.x, y: removed.y, key: k });
+            }
+        } else if (!tfSelectedTileMapV09175[k]) {
+            var entry = { x: tx, y: ty, key: k };
+            tfSelectedTileMapV09175[k] = entry;
+            tfSelectedTileListV09175.push(entry);
+            tfUiTileCoordsV09175.push({ x: tx * TILE_SIZE, y: ty * TILE_SIZE });
+            strokeItems.push(entry);
+        }
+    }
+    if (!prevBounds) {
+        for (var ty = b.y0; ty <= b.y1; ty++) {
+            for (var tx = b.x0; tx <= b.x1; tx++) visitTile(tx, ty);
+        }
+        return b;
+    }
+    var y, x;
+    if (b.y0 < prevBounds.y0) {
+        var topEnd = Math.min(b.y1, prevBounds.y0 - 1);
+        for (y = b.y0; y <= topEnd; y++) for (x = b.x0; x <= b.x1; x++) visitTile(x, y);
+    }
+    if (b.y1 > prevBounds.y1) {
+        var botStart = Math.max(b.y0, prevBounds.y1 + 1);
+        for (y = botStart; y <= b.y1; y++) for (x = b.x0; x <= b.x1; x++) visitTile(x, y);
+    }
+    var midY0 = Math.max(b.y0, prevBounds.y0);
+    var midY1 = Math.min(b.y1, prevBounds.y1);
+    if (midY0 <= midY1) {
+        if (b.x0 < prevBounds.x0) {
+            var leftEnd = Math.min(b.x1, prevBounds.x0 - 1);
+            for (y = midY0; y <= midY1; y++) for (x = b.x0; x <= leftEnd; x++) visitTile(x, y);
+        }
+        if (b.x1 > prevBounds.x1) {
+            var rightStart = Math.max(b.x0, prevBounds.x1 + 1);
+            for (y = midY0; y <= midY1; y++) for (x = rightStart; x <= b.x1; x++) visitTile(x, y);
+        }
+    }
+    return b;
+}
+
+function tfCancelOwnToolsOnlyV09175() {
+    if (tfElevateDragActiveV09175 && tfElevateDragStateV09175) {
+        tfFinishElevationDragV09175(true);
+    }
+    tfIsSelectingV09175 = false;
+    tfIsErasingV09175 = false;
+    tfIsElevatingV09175 = false;
+    tfBrushDragActiveV09175 = false;
+    tfElevateDragActiveV09175 = false;
+    if (typeof ui !== "undefined" && ui && ui.tool &&
+        (ui.tool.id === TF_SELECT_TOOL_ID_V09175 ||
+         ui.tool.id === TF_ERASE_TOOL_ID_V09175 ||
+         ui.tool.id === TF_ELEVATE_TOOL_ID_V09175)) {
+        try { ui.tool.cancel(); } catch (_err) {}
+    }
+}
+
+function tfStartBrushToolV09175(mode) {
+    var isErase = mode === "erase";
+    if (tfWorkingBusyV09175 || tfSceneryConfirmBusyV09175) return;
+    if (isErase && tfSelectedTileListV09175.length === 0) return;
+    if ((isErase && tfIsErasingV09175) || (!isErase && tfIsSelectingV09175)) {
+        cancelDrawingTool();
+        tfApplyTileSelectionV09175();
+        refreshWindow();
+        return;
+    }
+    cancelDrawingTool();
+    captureOriginalTileSelection();
+    if (isErase) {
+        tfIsErasingV09175 = true;
+        tfStatusTextV09175 = "Drag over selected tiles to erase (" + tfBrushWidthV09175 + "x" + tfBrushLengthV09175 + ").";
+    } else {
+        tfIsSelectingV09175 = true;
+        tfStatusTextV09175 = "Drag on the map to paint land selection (" + tfBrushWidthV09175 + "x" + tfBrushLengthV09175 + ").";
+    }
+
+    var strokeItems = [];
+    var prevBounds = null;
+    var lastCenter = null;
+    var lastHoverKey = "";
+
+    function stampInterpolated(toCoords) {
+        var cx = roundTile(toCoords.x), cy = roundTile(toCoords.y);
+        if (!lastCenter) {
+            lastCenter = { x: cx, y: cy };
+            prevBounds = tfStampBrushAtTileV09175(cx, cy, mode, null, strokeItems);
+            return strokeItems.length > 0;
+        }
+        var dx = cx - lastCenter.x, dy = cy - lastCenter.y;
+        if (dx === 0 && dy === 0) return false;
+        var beforeLen = strokeItems.length;
+        var steps = Math.max(Math.abs(dx), Math.abs(dy));
+        for (var s = 1; s <= steps; s++) {
+            var sx = Math.round(lastCenter.x + (dx * s) / steps);
+            var sy = Math.round(lastCenter.y + (dy * s) / steps);
+            prevBounds = tfStampBrushAtTileV09175(sx, sy, mode, prevBounds, strokeItems);
+        }
+        lastCenter = { x: cx, y: cy };
+        return strokeItems.length > beforeLen;
+    }
+
+    function commitStroke() {
+        if (strokeItems.length > 0) {
+            tfSelectionHistoryV09175.push({ type: isErase ? "erase" : "select", items: strokeItems.slice() });
+            if (tfSelectionHistoryV09175.length > TF_SELECTION_HISTORY_MAX_V09175) {
+                tfSelectionHistoryV09175.shift();
+            }
+            tfStatusTextV09175 = (isErase ? "Erased " : "Added ") + strokeItems.length +
+                " tile(s) (" + tfSelectedTileListV09175.length + " selected).";
+        }
+        strokeItems = [];
+        prevBounds = null;
+        lastCenter = null;
+    }
+
+    ui.activateTool({
+        id: isErase ? TF_ERASE_TOOL_ID_V09175 : TF_SELECT_TOOL_ID_V09175,
+        cursor: "dig_down",
+        filter: ["terrain"],
+        onDown: function (e) {
+            if (!isValidMapCoords(e.mapCoords)) return;
+            tfBrushDragActiveV09175 = true;
+            lastHoverKey = "";
+            strokeItems = [];
+            prevBounds = null;
+            lastCenter = null;
+            if (stampInterpolated(e.mapCoords)) {
+                if (isErase) tfRebuildSelectedTileListV09175();
+                tfApplyTileSelectionV09175();
+            }
+        },
+        onMove: function (e) {
+            if (!isValidMapCoords(e.mapCoords)) {
+                if ((!tfBrushDragActiveV09175 || !e.isDown) && !isErase && tfIsSelectingV09175 &&
+                    tfSelectedTileListV09175.length === 0 && lastHoverKey !== "") {
+                    lastHoverKey = "";
+                    try { ui.tileSelection.range = null; } catch (_errClr) {}
+                }
+                return;
+            }
+            if (!tfBrushDragActiveV09175 || !e.isDown) {
+                if (!isErase && tfIsSelectingV09175 && tfSelectedTileListV09175.length === 0) {
+                    var hb = tfGetBrushBoundsV09175(roundTile(e.mapCoords.x), roundTile(e.mapCoords.y),
+                        tfBrushWidthV09175, tfBrushLengthV09175);
+                    if (hb.x0 <= hb.x1 && hb.y0 <= hb.y1) {
+                        var hKey = hb.x0 + "," + hb.y0 + "," + hb.x1 + "," + hb.y1;
+                        if (hKey !== lastHoverKey) {
+                            try {
+                                if (lastHoverKey === "") ui.tileSelection.tiles = [];
+                                ui.tileSelection.range = {
+                                    leftTop: { x: hb.x0 * TILE_SIZE, y: hb.y0 * TILE_SIZE },
+                                    rightBottom: { x: hb.x1 * TILE_SIZE, y: hb.y1 * TILE_SIZE }
+                                };
+                                lastHoverKey = hKey;
+                            } catch (_err) {}
+                        }
+                    }
+                }
+                return;
+            }
+            if (stampInterpolated(e.mapCoords)) {
+                if (isErase) tfRebuildSelectedTileListV09175();
+                tfApplyTileSelectionV09175();
+            }
+        },
+        onUp: function (e) {
+            if (!tfBrushDragActiveV09175) return;
+            if (isValidMapCoords(e.mapCoords) && stampInterpolated(e.mapCoords)) {
+                if (isErase) tfRebuildSelectedTileListV09175();
+            }
+            tfBrushDragActiveV09175 = false;
+            lastHoverKey = "";
+            commitStroke();
+            tfApplyTileSelectionV09175();
+            refreshWindow();
+        },
+        onFinish: function () {
+            if (tfBrushDragActiveV09175) {
+                tfBrushDragActiveV09175 = false;
+                if (isErase) tfRebuildSelectedTileListV09175();
+                commitStroke();
+            }
+            lastHoverKey = "";
+            tfIsSelectingV09175 = false;
+            tfIsErasingV09175 = false;
+            tfApplyTileSelectionV09175();
+            refreshWindow();
+        }
+    });
+    refreshWindow();
+}
+
+function tfUndoSelectionV09175() {
+    cancelDrawingTool();
+    if (!tfSelectionHistoryV09175.length) return;
+    var entry = tfSelectionHistoryV09175.pop();
+    var items = entry.items || [];
+    for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        if (entry.type === "select") delete tfSelectedTileMapV09175[it.key];
+        else tfSelectedTileMapV09175[it.key] = { x: it.x, y: it.y };
+    }
+    tfRebuildSelectedTileListV09175();
+    tfStatusTextV09175 = "Selection undone (" + tfSelectedTileListV09175.length + " selected).";
+    tfApplyTileSelectionV09175();
+    refreshWindow();
+}
+
+function tfClearSelectionV09175() {
+    cancelDrawingTool();
+    tfSelectedTileMapV09175 = {};
+    tfSelectedTileListV09175 = [];
+    tfUiTileCoordsV09175 = [];
+    tfSelectionHistoryV09175 = [];
+    tfStatusTextV09175 = "Land selection cleared.";
+    tfApplyTileSelectionV09175();
+    refreshWindow();
+}
+
+/** Lazy pre-drag snapshot of a tile's original terrain + obstacle classification. */
+function tfGetOrigTileSnapV09175(origMap, tx, ty) {
+    var k = tx + "," + ty;
+    if (origMap[k] !== undefined) return origMap[k];
+    if (!isInsideMap(tx, ty)) {
+        origMap[k] = null;
+        return null;
+    }
+    var tile = (typeof map !== "undefined" && map && typeof map.getTile === "function") ? map.getTile(tx, ty) : null;
+    if (!tile || !tile.elements || !tile.elements.length) {
+        origMap[k] = null;
+        return null;
+    }
+    var surface = null;
+    var len = typeof tile.numElements === "number" ? tile.numElements : tile.elements.length;
+    var i, el;
+    for (i = 0; i < len; i++) {
+        el = typeof tile.getElement === "function" ? tile.getElement(i) : tile.elements[i];
+        if (el && el.type === "surface") { surface = el; break; }
+    }
+    if (!surface) {
+        origMap[k] = null;
+        return null;
+    }
+    var base = surface.baseHeight;
+    var sl = surface.slope || 0;
+    var surfZ = base * TERRAIN_BASE_STEP_Z;
+    var slopeH = sl ? ((sl & 16) ? 32 : 16) : 0;
+    var maxGroundZ = Math.max(surfZ + slopeH, surface.waterHeight || 0) + 16;
+    var wfWalls = riverGetWaterfallWallIndicesV09166();
+    var protectedTile = !riverIsOwnedSurface(surface) || (surface.waterHeight || 0) > 0;
+    if (!protectedTile) {
+        for (i = 0; i < len; i++) {
+            el = typeof tile.getElement === "function" ? tile.getElement(i) : tile.elements[i];
+            if (!el || el.type === "surface") continue;
+            if (el.type === "track" || el.type === "footpath" || el.type === "entrance" ||
+                el.type === "banner" || el.type === "large_scenery") {
+                protectedTile = true;
+                break;
+            }
+            var bz = typeof el.baseZ === "number" ? el.baseZ : (typeof el.baseHeight === "number" ? el.baseHeight * TERRAIN_BASE_STEP_Z : surfZ);
+            if (bz > maxGroundZ) {
+                protectedTile = true;
+                break;
+            }
+            if (el.type === "wall") {
+                var hasBanner = el.bannerIndex !== null && el.bannerIndex !== undefined;
+                if (wfWalls[el.object] || hasBanner) {
+                    protectedTile = true;
+                    break;
+                }
+            } else if (el.type !== "small_scenery") {
+                protectedTile = true;
+                break;
+            }
+        }
+    }
+    var snap = {
+        x: tx,
+        y: ty,
+        key: k,
+        surface: surface,
+        baseHeight: base,
+        clearanceHeight: typeof surface.clearanceHeight === "number" ? surface.clearanceHeight : base,
+        slope: sl,
+        waterHeight: surface.waterHeight || 0,
+        surfaceStyle: surface.surfaceStyle,
+        edgeStyle: surface.edgeStyle,
+        corners: rwbPhysicalCorners(base, sl),
+        protectedTile: protectedTile
+    };
+    origMap[k] = snap;
+    return snap;
+}
+
+function tfComputeRaiseBasinFillV09190(origMap, activeList, mapSize) {
+    var bfsDist = {};
+    var patchVerts = [];
+    var queue = [];
+    var i, ox, oy, t, vx, vy, vk;
+    for (i = 0; i < activeList.length; i++) {
+        t = activeList[i];
+        for (oy = 0; oy <= 1; oy++) {
+            for (ox = 0; ox <= 1; ox++) {
+                vx = t.x + ox;
+                vy = t.y + oy;
+                if (vx < 1 || vy < 1 || vx >= mapSize.x || vy >= mapSize.y) continue;
+                vk = vx + "," + vy;
+                if (bfsDist[vk] !== undefined) continue;
+                bfsDist[vk] = 0;
+                queue.push({ x: vx, y: vy, k: vk, d: 0 });
+                patchVerts.push(queue[queue.length - 1]);
+            }
+        }
+    }
+    var dirs4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    var qi = 0;
+    while (qi < queue.length) {
+        var cur = queue[qi++];
+        if (cur.d >= 3) continue;
+        for (var d = 0; d < 4; d++) {
+            var nx = cur.x + dirs4[d][0], ny = cur.y + dirs4[d][1];
+            if (nx < 1 || ny < 1 || nx >= mapSize.x || ny >= mapSize.y) continue;
+            var nk = nx + "," + ny;
+            if (bfsDist[nk] !== undefined) continue;
+            bfsDist[nk] = cur.d + 1;
+            var item = { x: nx, y: ny, k: nk, d: cur.d + 1 };
+            queue.push(item);
+            patchVerts.push(item);
+        }
+    }
+    var cornerTileOffsets = [[0, 0, 0], [0, -1, 1], [-1, -1, 2], [-1, 0, 3]];
+    var rawH = {};
+    var spillH = {};
+    var visited = {};
+    var buckets = {};
+    for (i = 0; i < patchVerts.length; i++) {
+        var pv = patchVerts[i];
+        var maxV = -Infinity;
+        for (var ci = 0; ci < 4; ci++) {
+            var ts = tfGetOrigTileSnapV09175(origMap, pv.x + cornerTileOffsets[ci][0], pv.y + cornerTileOffsets[ci][1]);
+            if (ts) {
+                var ch = ts.corners[cornerTileOffsets[ci][2]];
+                if (ch > maxV) maxV = ch;
+            }
+        }
+        if (maxV === -Infinity) maxV = TF_HEIGHT_MIN_V09175;
+        var clamped = clamp(Math.round(maxV / 2) * 2, TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
+        rawH[pv.k] = clamped;
+        if (pv.d === 3 || pv.x <= 1 || pv.y <= 1 || pv.x >= mapSize.x - 1 || pv.y >= mapSize.y - 1) {
+            visited[pv.k] = true;
+            spillH[pv.k] = clamped;
+            if (!buckets[clamped]) buckets[clamped] = [];
+            buckets[clamped].push(pv);
+        }
+    }
+    for (var h = TF_HEIGHT_MIN_V09175; h <= TF_HEIGHT_MAX_V09175; h += 2) {
+        var bList = buckets[h];
+        if (!bList || !bList.length) continue;
+        for (var bi = 0; bi < bList.length; bi++) {
+            var bvItem = bList[bi];
+            for (var nd = 0; nd < 4; nd++) {
+                var vx2 = bvItem.x + dirs4[nd][0], vy2 = bvItem.y + dirs4[nd][1];
+                var vk2 = vx2 + "," + vy2;
+                if (bfsDist[vk2] === undefined || visited[vk2]) continue;
+                visited[vk2] = true;
+                var nh = Math.max(h, rawH[vk2]);
+                spillH[vk2] = nh;
+                if (!buckets[nh]) buckets[nh] = [];
+                buckets[nh].push({ x: vx2, y: vy2, k: vk2 });
+            }
+        }
+    }
+    return spillH;
+}
+
+/** Plan terrain corner grading, top rounded/flat dome, Peak->Base curve blend per ring outward, and ground/wall painting. */
+function tfPlanElevationV09175(selectedList, deltaLevels, peakRatio, baseRatio, topShape, paintStyleIndex, paintEdgeIndex, origMap, curveId) {
+    var result = { changes: [], changeMap: {}, skippedProtected: 0 };
+    if (!selectedList || !selectedList.length || !deltaLevels) return result;
+    var edgeIdx = typeof paintEdgeIndex === "number" ? paintEdgeIndex : -1;
+    var resolvedBands = tfElevationBandsEnabledV09185 ? tfResolveAllBandsV09185() : null;
+
+    var isRaise = deltaLevels > 0;
+    var absDelta = Math.abs(deltaLevels);
+    var pRatio = clamp(Math.round(Number(peakRatio) || 1), TF_SLOPE_MIN_V09175, TF_SLOPE_MAX_V09175);
+    var bRatio = clamp(Math.round(Number(baseRatio) || 1), TF_SLOPE_MIN_V09175, TF_SLOPE_MAX_V09175);
+    var minRatio = Math.min(pRatio, bRatio);
+    var maxRatio = Math.max(pRatio, bRatio);
+    var curveExp = tfGetCurveExponentV09181(curveId || "linear");
+    var isRounded = topShape !== "flat";
+    var activeMap = {};
+    var activeList = [];
+    var i, pt, snap;
+
+    for (i = 0; i < selectedList.length; i++) {
+        pt = selectedList[i];
+        snap = tfGetOrigTileSnapV09175(origMap, pt.x, pt.y);
+        if (!snap || snap.protectedTile) {
+            result.skippedProtected++;
+            continue;
+        }
+        if (!activeMap[snap.key]) {
+            activeMap[snap.key] = snap;
+            activeList.push(snap);
+        }
+    }
+    if (!activeList.length) return result;
+
+    // Group active tiles into 8-connected components for top-dome bevel classification.
+    var compIdByKey = {};
+    var compInfo = [];
+    var qi, qk;
+    for (i = 0; i < activeList.length; i++) {
+        var root = activeList[i];
+        if (compIdByKey[root.key] !== undefined) continue;
+        var cid = compInfo.length;
+        var queue = [root];
+        compIdByKey[root.key] = cid;
+        for (qi = 0; qi < queue.length; qi++) {
+            var cur = queue[qi];
+            for (var dy = -1; dy <= 1; dy++) {
+                for (var dx = -1; dx <= 1; dx++) {
+                    if (!dx && !dy) continue;
+                    qk = (cur.x + dx) + "," + (cur.y + dy);
+                    if (activeMap[qk] && compIdByKey[qk] === undefined) {
+                        compIdByKey[qk] = cid;
+                        queue.push(activeMap[qk]);
+                    }
+                }
+            }
+        }
+        compInfo.push({ id: cid, maxInCount: 1 });
+    }
+
+    var cornerTileOffsets = [
+        [0, 0, 0],
+        [0, -1, 1],
+        [-1, -1, 2],
+        [-1, 0, 3]
+    ];
+    var mapSize = (typeof map !== "undefined" && map && map.size) ? map.size : { x: 256, y: 256 };
+
+    function getVertexInfo(vx, vy) {
+        var inCount = 0;
+        var cid = -1;
+        var origV = isRaise ? -Infinity : Infinity;
+        var activeOrigMax = -Infinity;
+        for (var ci = 0; ci < 4; ci++) {
+            var tx = vx + cornerTileOffsets[ci][0];
+            var ty = vy + cornerTileOffsets[ci][1];
+            var cornerIdx = cornerTileOffsets[ci][2];
+            var tk = tx + "," + ty;
+            var s = tfGetOrigTileSnapV09175(origMap, tx, ty);
+            if (s) {
+                var h = s.corners[cornerIdx];
+                if (isRaise) origV = Math.max(origV, h);
+                else origV = Math.min(origV, h);
+                if (activeMap[tk]) {
+                    inCount++;
+                    if (cid < 0) cid = compIdByKey[tk];
+                    if (h > activeOrigMax) activeOrigMax = h;
+                }
+            }
+        }
+        if (origV === -Infinity || origV === Infinity) origV = TF_HEIGHT_MIN_V09175;
+        if (activeOrigMax === -Infinity) activeOrigMax = origV;
+        return { inCount: inCount, cid: cid, origV: origV, activeOrig: activeOrigMax };
+    }
+
+    var vertexCache = {};
+    function getCachedVertex(vx, vy) {
+        var vk = vx + "," + vy;
+        if (!vertexCache[vk]) {
+            var info = getVertexInfo(vx, vy);
+            info.x = vx;
+            info.y = vy;
+            info.key = vk;
+            vertexCache[vk] = info;
+        }
+        return vertexCache[vk];
+    }
+
+    var topBevelMap = {};
+    var vDistMap = {};
+    var ringVertices = [];
+    var r0List = [];
+
+    for (i = 0; i < activeList.length; i++) {
+        pt = activeList[i];
+        var tCid = compIdByKey[pt.key];
+        for (var oy = 0; oy <= 1; oy++) {
+            for (var ox = 0; ox <= 1; ox++) {
+                var vx = pt.x + ox, vy = pt.y + oy;
+                var vi = getCachedVertex(vx, vy);
+                if (vi.cid < 0) vi.cid = tCid;
+                if (vDistMap[vi.key] === undefined) {
+                    vDistMap[vi.key] = 0;
+                    r0List.push(vi);
+                }
+                if (vi.inCount > compInfo[vi.cid].maxInCount) {
+                    compInfo[vi.cid].maxInCount = vi.inCount;
+                }
+            }
+        }
+    }
+
+    var spillH = isRaise ? tfComputeRaiseBasinFillV09190(origMap, activeList, mapSize) : {};
+    var ringOuterH = [{}];
+    var ringStartH = [{}];
+    var ringInnerH = [{}];
+    var r0Changed = [];
+    for (i = 0; i < r0List.length; i++) {
+        var vInfo = r0List[i];
+        var comp = compInfo[vInfo.cid];
+        var bevelSteps = 0;
+        if (isRounded) {
+            if (comp.maxInCount >= 3) {
+                if (vInfo.inCount === 2) bevelSteps = 1;
+                else if (vInfo.inCount === 1) bevelSteps = 2;
+            } else if (comp.maxInCount === 2 && vInfo.inCount === 1) {
+                bevelSteps = 1;
+            }
+            bevelSteps = Math.min(bevelSteps, Math.max(0, absDelta - 1));
+        }
+        topBevelMap[vInfo.key] = bevelSteps;
+        var baseTopV = vInfo.activeOrig;
+        if (isRaise && typeof spillH[vInfo.key] === "number" && spillH[vInfo.key] > baseTopV) {
+            baseTopV = Math.min(spillH[vInfo.key], baseTopV + absDelta * 2);
+        }
+        var stepSigned = deltaLevels + (isRaise ? -bevelSteps : bevelSteps);
+        var targetTop = clamp(baseTopV + stepSigned * 2, TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
+        if (isRaise ? (targetTop > vInfo.activeOrig) : (targetTop < vInfo.activeOrig)) {
+            ringOuterH[0][vInfo.key] = targetTop;
+            ringStartH[0][vInfo.key] = targetTop;
+            r0Changed.push(vInfo);
+        }
+    }
+    ringVertices.push(r0Changed);
+
+    // Compute per-ring vertex heights outward: only vertices that actually change height continue
+    // propagating outward so local edits on top of an existing plateau never spill across distant cliffs.
+    var tileDistMap = {};
+    var ringTileLists = [activeList.slice()];
+    for (i = 0; i < activeList.length; i++) tileDistMap[activeList[i].key] = 0;
+
+    function addRingTilesAroundVertex(v, distR, outList) {
+        for (var toy = -1; toy <= 0; toy++) {
+            for (var tox = -1; tox <= 0; tox++) {
+                var ntx = v.x + tox, nty = v.y + toy;
+                var ntk = ntx + "," + nty;
+                if (tileDistMap[ntk] !== undefined) continue;
+                var nSnap = tfGetOrigTileSnapV09175(origMap, ntx, nty);
+                if (!nSnap) continue;
+                tileDistMap[ntk] = distR;
+                outList.push(nSnap);
+            }
+        }
+    }
+
+    var maxRings = Math.max(mapSize.x, mapSize.y);
+    var r;
+    for (r = 1; r <= maxRings; r++) {
+        var prevVerts = ringVertices[r - 1] || [];
+        if (!prevVerts.length) break;
+        var curTileList = [];
+        var curOuter = {};
+        var curStart = {};
+        var curVerts = [];
+        var prevOuter = ringOuterH[r - 1];
+        var prevStart = ringStartH[r - 1];
+
+        for (i = 0; i < prevVerts.length; i++) {
+            var pv = prevVerts[i];
+            var ph = prevOuter[pv.key];
+            if (typeof ph !== "number") continue;
+            var sH = typeof prevStart[pv.key] === "number" ? prevStart[pv.key] : ph;
+            for (var vdy = -1; vdy <= 1; vdy++) {
+                for (var vdx = -1; vdx <= 1; vdx++) {
+                    if (!vdx && !vdy) continue;
+                    var nvx = pv.x + vdx, nvy = pv.y + vdy;
+                    if (nvx < 1 || nvy < 1 || nvx >= mapSize.x || nvy >= mapSize.y) continue;
+                    var nvk = nvx + "," + nvy;
+                    if (vDistMap[nvk] !== undefined && vDistMap[nvk] < r) continue;
+                    var nv = getCachedVertex(nvx, nvy);
+                    var remLevels = Math.max(0, (isRaise ? (ph - nv.origV) : (nv.origV - ph)) / 2);
+                    if (remLevels <= 0) continue;
+                    var totalLevels = Math.max(remLevels, (isRaise ? (sH - nv.origV) : (nv.origV - sH)) / 2);
+                    var t = totalLevels > 0 ? clamp(remLevels / totalLevels, 0, 1) : 1;
+                    var easedT = Math.pow(t, curveExp);
+                    var dropLevels = clamp(Math.round(bRatio + (pRatio - bRatio) * easedT), minRatio, maxRatio);
+                    var cand = isRaise
+                        ? clamp(Math.max(nv.origV, ph - dropLevels * 2), TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175)
+                        : clamp(Math.min(nv.origV, ph + dropLevels * 2), TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
+                    if (!(isRaise ? (cand > nv.origV) : (cand < nv.origV))) continue;
+                    if (vDistMap[nvk] === undefined) {
+                        vDistMap[nvk] = r;
+                        curVerts.push(nv);
+                    }
+                    if (curOuter[nvk] === undefined || (isRaise ? (cand > curOuter[nvk]) : (cand < curOuter[nvk]))) {
+                        curOuter[nvk] = cand;
+                        curStart[nvk] = sH;
+                    }
+                }
+            }
+        }
+
+        // Inner corner height for ring r: at most 1 step above its adjacent ring-r outer corners,
+        // including unchanged neighboring ground/plateau corners outside ring r-1.
+        var curInner = {};
+        for (i = 0; i < prevVerts.length; i++) {
+            var iv = prevVerts[i];
+            var ihPrev = prevOuter[iv.key];
+            if (typeof ihPrev !== "number") continue;
+            var hasActiveDelta = isRaise ? (ihPrev > iv.origV) : (ihPrev < iv.origV);
+            if (!hasActiveDelta) continue;
+            var adjOuter = isRaise ? -Infinity : Infinity;
+            for (var ady = -1; ady <= 1; ady++) {
+                for (var adx = -1; adx <= 1; adx++) {
+                    if (!adx && !ady) continue;
+                    var avx = iv.x + adx, avy = iv.y + ady;
+                    if (avx < 1 || avy < 1 || avx >= mapSize.x || avy >= mapSize.y) continue;
+                    var avk = avx + "," + avy;
+                    var existingDist = vDistMap[avk];
+                    if (existingDist !== undefined && existingDist < r) continue;
+                    var outerH = typeof curOuter[avk] === "number"
+                        ? curOuter[avk]
+                        : getCachedVertex(avx, avy).origV;
+                    if (isRaise) adjOuter = Math.max(adjOuter, outerH);
+                    else adjOuter = Math.min(adjOuter, outerH);
+                }
+            }
+            if (adjOuter === -Infinity || adjOuter === Infinity) adjOuter = iv.origV;
+            curInner[iv.key] = isRaise
+                ? Math.max(iv.origV, Math.min(ihPrev, adjOuter + 2))
+                : Math.min(iv.origV, Math.max(ihPrev, adjOuter - 2));
+        }
+
+        for (i = 0; i < prevVerts.length; i++) addRingTilesAroundVertex(prevVerts[i], r, curTileList);
+
+        ringOuterH.push(curOuter);
+        ringStartH.push(curStart);
+        ringInnerH.push(curInner);
+        ringVertices.push(curVerts);
+        ringTileLists.push(curTileList);
+        if (!curVerts.length) break;
+    }
+
+    // Emit changes for core active tiles first, then outer rings r = 1..ringTileLists.length-1
+    var plannedHeightMap = {};
+    var plannedList = [];
+    function emitTile(tileSnap, distR) {
+        if (!tileSnap || tileSnap.protectedTile) return;
+        var vCoords = [
+            [tileSnap.x, tileSnap.y],
+            [tileSnap.x, tileSnap.y + 1],
+            [tileSnap.x + 1, tileSnap.y + 1],
+            [tileSnap.x + 1, tileSnap.y]
+        ];
+        var targetCorners = [];
+        for (var ci2 = 0; ci2 < 4; ci2++) {
+            var vk2 = vCoords[ci2][0] + "," + vCoords[ci2][1];
+            var vh;
+            if (distR === 0) {
+                var bv = typeof topBevelMap[vk2] === "number" ? topBevelMap[vk2] : 0;
+                var cornerBase = tileSnap.corners[ci2];
+                if (isRaise && typeof spillH[vk2] === "number" && spillH[vk2] > cornerBase) {
+                    cornerBase = Math.min(spillH[vk2], cornerBase + absDelta * 2);
+                }
+                vh = clamp(cornerBase + (deltaLevels + (isRaise ? -bv : bv)) * 2, TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
+            } else {
+                var vd = vDistMap[vk2];
+                vh = (vd === distR) ? ringOuterH[distR][vk2] : ringInnerH[distR][vk2];
+            }
+            if (typeof vh === "number") {
+                targetCorners.push(isRaise ? Math.max(tileSnap.corners[ci2], vh) : Math.min(tileSnap.corners[ci2], vh));
+            } else {
+                targetCorners.push(tileSnap.corners[ci2]);
+            }
+        }
+        var prof = tfResolveTileProfileFromCornersV09175(targetCorners);
+        var heightChanged = prof.baseHeight !== tileSnap.baseHeight || prof.slope !== tileSnap.slope;
+        var paintThisTile = distR === 0 || heightChanged;
+        plannedHeightMap[tileSnap.key] = { baseHeight: prof.baseHeight, slope: prof.slope };
+        plannedList.push({ tileSnap: tileSnap, prof: prof, heightChanged: heightChanged, paintThisTile: paintThisTile });
+    }
+
+    for (var ri = 0; ri < ringTileLists.length; ri++) {
+        var rList = ringTileLists[ri];
+        for (i = 0; i < rList.length; i++) emitTile(rList[i], ri);
+    }
+
+    function neighborForPlan(nx, ny) {
+        var nk = nx + "," + ny;
+        if (plannedHeightMap[nk]) return plannedHeightMap[nk];
+        return tfGetOrigTileSnapV09175(origMap, nx, ny);
+    }
+
+    for (i = 0; i < plannedList.length; i++) {
+        var ptItem = plannedList[i];
+        var tileSnap = ptItem.tileSnap;
+        var prof = ptItem.prof;
+        var paintChoice = ptItem.paintThisTile
+            ? tfResolveTilePaintV09185(tileSnap.x, tileSnap.y, prof.baseHeight, prof.slope, paintStyleIndex, edgeIdx, resolvedBands, neighborForPlan)
+            : { groundIndex: -1, wallIndex: -1 };
+        var newStyle = (ptItem.paintThisTile && paintChoice.groundIndex >= 0) ? paintChoice.groundIndex : tileSnap.surfaceStyle;
+        var newEdge = (ptItem.paintThisTile && paintChoice.wallIndex >= 0) ? paintChoice.wallIndex : tileSnap.edgeStyle;
+        if (!ptItem.heightChanged && newStyle === tileSnap.surfaceStyle && newEdge === tileSnap.edgeStyle) continue;
+        var item = {
+            x: tileSnap.x,
+            y: tileSnap.y,
+            key: tileSnap.key,
+            orig: tileSnap,
+            newBase: prof.baseHeight,
+            newSlope: prof.slope,
+            newStyle: newStyle,
+            newEdge: newEdge,
+            heightChanged: ptItem.heightChanged
+        };
+        result.changes.push(item);
+        result.changeMap[tileSnap.key] = item;
+    }
+    return result;
+}
+
+/** Collect removable ground-level small_scenery and plain walls on tiles whose height/slope changed. */
+function tfCollectSceneryConflictsV09175(changes, origMap) {
+    var result = { items: [], conflictTiles: [], totalCount: 0, smallCount: 0, wallCount: 0 };
+    if (typeof map === "undefined" || !map || typeof map.getTile !== "function") return result;
+    var wfWalls = riverGetWaterfallWallIndicesV09166();
+    for (var ti = 0; ti < changes.length; ti++) {
+        var ch = changes[ti];
+        if (!ch.heightChanged) continue;
+        var orig = origMap[ch.key];
+        if (!orig || orig.protectedTile) continue;
+        var tile = map.getTile(ch.x, ch.y);
+        if (!tile) continue;
+        var len = typeof tile.numElements === "number" ? tile.numElements : (tile.elements ? tile.elements.length : 0);
+        if (len <= 1) continue;
+        var surfZ = orig.baseHeight * TERRAIN_BASE_STEP_Z;
+        var slopeH = orig.slope ? ((orig.slope & 16) ? 32 : 16) : 0;
+        var maxGroundZ = Math.max(surfZ + slopeH, orig.waterHeight || 0) + 16;
+        var tileItems = [];
+        for (var i = 1; i < len; i++) {
+            var el = typeof tile.getElement === "function" ? tile.getElement(i) : (tile.elements ? tile.elements[i] : null);
+            if (!el) continue;
+            var bz = typeof el.baseZ === "number" ? el.baseZ : (typeof el.baseHeight === "number" ? el.baseHeight * TERRAIN_BASE_STEP_Z : surfZ);
+            if (bz > maxGroundZ) continue;
+            if (el.type === "small_scenery") {
+                tileItems.push({
+                    kind: "small_scenery",
+                    tx: ch.x, ty: ch.y,
+                    x: ch.x * TILE_SIZE, y: ch.y * TILE_SIZE, z: bz,
+                    object: el.object,
+                    quadrant: el.quadrant || 0,
+                    direction: el.direction || 0,
+                    primaryColour: el.primaryColour || 0,
+                    secondaryColour: el.secondaryColour || 0,
+                    tertiaryColour: el.tertiaryColour || 0
+                });
+            } else if (el.type === "wall") {
+                var hasBanner = el.bannerIndex !== null && el.bannerIndex !== undefined;
+                if (wfWalls[el.object] || hasBanner) continue;
+                tileItems.push({
+                    kind: "wall",
+                    tx: ch.x, ty: ch.y,
+                    x: ch.x * TILE_SIZE, y: ch.y * TILE_SIZE, z: bz,
+                    object: el.object,
+                    edge: el.direction || 0,
+                    direction: el.direction || 0,
+                    primaryColour: el.primaryColour || 0,
+                    secondaryColour: el.secondaryColour || 0,
+                    tertiaryColour: el.tertiaryColour || 0
+                });
+            }
+        }
+        if (!tileItems.length) continue;
+        result.conflictTiles.push({ x: ch.x, y: ch.y });
+        for (var ri = 0; ri < tileItems.length; ri++) {
+            result.items.push(tileItems[ri]);
+            if (tileItems[ri].kind === "small_scenery") result.smallCount++;
+            else result.wallCount++;
+        }
+    }
+    result.totalCount = result.items.length;
+    return result;
+}
+
+/** Apply terrain height/clearance/slope/style while keeping clearanceHeight >= baseHeight so OpenRCT2 invalidates tall hills cleanly. */
+function tfApplySurfaceStateV09182(sf, newBase, newClearance, newSlope, newStyle, newEdge) {
+    if (!sf) return;
+    var curBase = typeof sf.baseHeight === "number" ? sf.baseHeight : newBase;
+    var targetClear = typeof newClearance === "number" ? newClearance : newBase;
+    if (targetClear < newBase) targetClear = newBase;
+    var hasClear = typeof sf.clearanceHeight === "number";
+    if (newBase >= curBase) {
+        if (hasClear && sf.clearanceHeight !== targetClear) sf.clearanceHeight = targetClear;
+        if (sf.baseHeight !== newBase) sf.baseHeight = newBase;
+    } else {
+        if (sf.baseHeight !== newBase) sf.baseHeight = newBase;
+        if (hasClear && sf.clearanceHeight !== targetClear) sf.clearanceHeight = targetClear;
+    }
+    if (sf.slope !== newSlope) sf.slope = newSlope;
+    if (typeof newStyle === "number" && newStyle !== sf.surfaceStyle) {
+        sf.surfaceStyle = newStyle;
+    }
+    if (typeof newEdge === "number" && newEdge !== sf.edgeStyle) {
+        sf.edgeStyle = newEdge;
+    }
+}
+
+function tfWritePlannedChangesV09175(dragState, plan) {
+    var origMap = dragState.origMap;
+    var appliedKeys = dragState.appliedKeys;
+    var newMap = plan ? plan.changeMap : {};
+    var prevKeys = Object.keys(appliedKeys);
+    var i, snap, ch;
+
+    for (i = 0; i < prevKeys.length; i++) {
+        var pk = prevKeys[i];
+        if (newMap[pk]) continue;
+        snap = origMap[pk];
+        if (snap && snap.surface) {
+            tfApplySurfaceStateV09182(snap.surface, snap.baseHeight, snap.clearanceHeight, snap.slope, snap.surfaceStyle, snap.edgeStyle);
+        }
+        delete appliedKeys[pk];
+    }
+
+    var changes = plan ? plan.changes : [];
+    for (i = 0; i < changes.length; i++) {
+        ch = changes[i];
+        if (ch.orig && ch.orig.surface) {
+            tfApplySurfaceStateV09182(ch.orig.surface, ch.newBase, ch.newBase, ch.newSlope, ch.newStyle, ch.newEdge);
+            appliedKeys[ch.key] = true;
+        }
+    }
+}
+
+function tfRevertDragPreviewV09175(dragState) {
+    if (!dragState) return;
+    var keys = Object.keys(dragState.appliedKeys || {});
+    for (var i = 0; i < keys.length; i++) {
+        var snap = dragState.origMap[keys[i]];
+        if (snap && snap.surface) {
+            tfApplySurfaceStateV09182(snap.surface, snap.baseHeight, snap.clearanceHeight, snap.slope, snap.surfaceStyle, snap.edgeStyle);
+        }
+    }
+    dragState.appliedKeys = {};
+}
+
+function tfCommitUndoRecordV09175(plan, removedSceneryItems, deltaLevels, placedSceneryItems) {
+    var hasSurfaces = !!(plan && plan.changes && plan.changes.length);
+    var placedList = placedSceneryItems || [];
+    var removedList = removedSceneryItems || [];
+    if (!hasSurfaces && !placedList.length && !removedList.length) return null;
+    var surfaces = [];
+    if (hasSurfaces) {
+        for (var i = 0; i < plan.changes.length; i++) {
+            var ch = plan.changes[i];
+            var o = ch.orig;
+            surfaces.push({
+                x: ch.x, y: ch.y,
+                baseHeight: o.baseHeight,
+                clearanceHeight: o.clearanceHeight,
+                slope: o.slope,
+                waterHeight: o.waterHeight,
+                surfaceStyle: o.surfaceStyle,
+                edgeStyle: o.edgeStyle
+            });
+        }
+    }
+    var rec = {
+        deltaLevels: deltaLevels || 0,
+        surfaces: surfaces,
+        removedPreExistingV09166: removedList,
+        placedSceneryV09187: placedList
+    };
+    tfUndoStackV09175.push(rec);
+    if (tfUndoStackV09175.length > TF_UNDO_MAX_STACK_V09175) tfUndoStackV09175.shift();
+    return rec;
+}
+
+function tfCloseSceneryOverwriteDialogV09175() {
+    var win = (typeof ui !== "undefined" && ui && typeof ui.getWindow === "function")
+        ? ui.getWindow(TF_SCENERY_OVERWRITE_WINDOW_CLASS_V09175) : null;
+    if (win) {
+        if (typeof riverWorkflowRememberV09006 === "function") riverWorkflowRememberV09006(win);
+        tfSceneryConfirmInternalCloseV09175 = true;
+        try { win.close(); } finally { tfSceneryConfirmInternalCloseV09175 = false; }
+        riverClosingPopupSetV09169[TF_SCENERY_OVERWRITE_WINDOW_CLASS_V09175] = true;
+    }
+}
+
+function tfCancelSceneryOverwriteV09175(silent) {
+    var wasBusy = tfSceneryConfirmBusyV09175;
+    tfSceneryConfirmBusyV09175 = false;
+    tfPendingSceneryConfirmV09175 = null;
+    tfCloseSceneryOverwriteDialogV09175();
+    if (!wasBusy) return;
+    if (!silent) {
+        tfApplyTileSelectionV09175();
+        tfStatusTextV09175 = "Elevation cancelled; existing scenery kept.";
+        refreshWindow();
+    }
+}
+
+function tfPromptSceneryOverwriteV09175(scan, dragState, plan, deltaLevels, actionLabel) {
+    tfCloseSceneryOverwriteDialogV09175();
+    tfSceneryConfirmBusyV09175 = true;
+    tfPendingSceneryConfirmV09175 = { dragState: dragState, plan: plan, deltaLevels: deltaLevels, actionLabel: actionLabel || "" };
+    try {
+        ui.tileSelection.range = null;
+        ui.tileSelection.tiles = scan.conflictTiles.map(function (t) {
+            return { x: t.x * TILE_SIZE, y: t.y * TILE_SIZE };
+        });
+    } catch (_err) {}
+    var itemText = "This sculpt will delete " + scan.totalCount +
+        " existing scenery item" + (scan.totalCount === 1 ? "" : "s");
+    var tileText = "across " + scan.conflictTiles.length +
+        " highlighted tile" + (scan.conflictTiles.length === 1 ? "" : "s") + ".";
+    var cfg = {
+        classification: TF_SCENERY_OVERWRITE_WINDOW_CLASS_V09175,
+        title: "Existing Scenery Conflict",
+        width: 420,
+        height: 142,
+        colours: [9, 9, 9],
+        widgets: [
+            { type: "label", x: 14, y: 24, width: 392, height: 18, text: itemText },
+            { type: "label", x: 14, y: 42, width: 392, height: 18, text: tileText },
+            { type: "label", x: 14, y: 62, width: 392, height: 18, text: "Protected water, paths, rides & buildings stay intact. Continue?" },
+            {
+                type: "button", name: "tfSceneryOverwriteContinueButton", x: 96, y: 96, width: 108, height: 24,
+                text: "Continue",
+                onClick: function () {
+                    var pending = tfPendingSceneryConfirmV09175;
+                    tfPendingSceneryConfirmV09175 = null;
+                    tfSceneryConfirmBusyV09175 = false;
+                    tfCloseSceneryOverwriteDialogV09175();
+                    if (!pending) {
+                        tfApplyTileSelectionV09175();
+                        refreshWindow();
+                        return;
+                    }
+                    tfWorkingBusyV09175 = true;
+                    tfStatusTextV09175 = "Clearing scenery and applying terrain...";
+                    refreshWindow();
+                    var tempSession = { removedPreExistingV09166: [] };
+                    riverExecuteSceneryRemovalsV09166(scan.items, tempSession, function () {
+                        tfWritePlannedChangesV09175(pending.dragState, pending.plan);
+                        tfLiveSculptUndoRefV09185 = tfCommitUndoRecordV09175(pending.plan, tempSession.removedPreExistingV09166, pending.deltaLevels);
+                        tfWorkingBusyV09175 = false;
+                        tfApplyTileSelectionV09175();
+                        var signStr = pending.deltaLevels > 0 ? ("+" + pending.deltaLevels) : String(pending.deltaLevels);
+                        tfStatusTextV09175 = (pending.actionLabel ? (pending.actionLabel + " ") : ("Applied " + signStr + " level(s) to ")) +
+                            pending.plan.changes.length + " tile(s) (cleared " + tempSession.removedPreExistingV09166.length + " scenery).";
+                        refreshWindow();
+                    });
+                }
+            },
+            {
+                type: "button", name: "tfSceneryOverwriteCancelButton", x: 216, y: 96, width: 108, height: 24,
+                text: "Cancel",
+                onClick: function () { tfCancelSceneryOverwriteV09175(false); }
+            }
+        ],
+        onClose: function () {
+            riverOnPopupClosedV09169(TF_SCENERY_OVERWRITE_WINDOW_CLASS_V09175);
+            if (!tfSceneryConfirmInternalCloseV09175 && tfSceneryConfirmBusyV09175) {
+                tfSceneryConfirmBusyV09175 = false;
+                tfPendingSceneryConfirmV09175 = null;
+                tfApplyTileSelectionV09175();
+                tfStatusTextV09175 = "Elevation cancelled; existing scenery kept.";
+                refreshWindow();
+            }
+        }
+    };
+    if (typeof riverWorkflowPlaceV09006 === "function") riverWorkflowPlaceV09006(cfg);
+    ui.openWindow(cfg);
+    riverOnPopupOpenedV09169(false, TF_SCENERY_OVERWRITE_WINDOW_CLASS_V09175);
+}
+
+function tfFinishElevationDragV09175(forceCancel) {
+    var st = tfElevateDragStateV09175;
+    tfElevateDragActiveV09175 = false;
+    tfElevateDragStateV09175 = null;
+    if (!st || forceCancel || !st.lastDelta || !st.lastPlan || !st.lastPlan.changes.length) {
+        if (st) tfRevertDragPreviewV09175(st);
+        tfStatusTextV09175 = "Elevation unchanged.";
+        tfApplyTileSelectionV09175();
+        refreshWindow();
+        return;
+    }
+    var scan = tfCollectSceneryConflictsV09175(st.lastPlan.changes, st.origMap);
+    if (scan.items.length > 0) {
+        tfRevertDragPreviewV09175(st);
+        tfPromptSceneryOverwriteV09175(scan, st, st.lastPlan, st.lastDelta);
+        return;
+    }
+    tfLiveSculptUndoRefV09185 = tfCommitUndoRecordV09175(st.lastPlan, [], st.lastDelta);
+    var signStr = st.lastDelta > 0 ? ("+" + st.lastDelta) : String(st.lastDelta);
+    var protMsg = st.lastPlan.skippedProtected > 0 ? (" (" + st.lastPlan.skippedProtected + " protected skipped)") : "";
+    log("TERRAFORMING SCULPT: " + signStr + " levels, peak=" + tfSlopeRatioV09175 + ":1, base=" + tfBaseSlopeRatioV09179 + ":1, curve=" + tfSlopeCurveV09181 + ", top=" + tfTopShapeV09175 +
+        ", selected=" + tfSelectedTileListV09175.length + ", modified=" + st.lastPlan.changes.length + protMsg + ".");
+    tfStatusTextV09175 = "Applied " + signStr + " level(s) across " + st.lastPlan.changes.length + " tile(s)." + protMsg;
+    tfApplyTileSelectionV09175();
+    refreshWindow();
+}
+
+function tfCollectSmoothRegionV09186(origMap) {
+    var seedMap = {};
+    var regionMap = {};
+    var regionList = [];
+    var queue = [];
+    var i, pt, snap;
+    var minSeedBase = Infinity;
+
+    for (i = 0; i < tfSelectedTileListV09175.length; i++) {
+        pt = tfSelectedTileListV09175[i];
+        snap = tfGetOrigTileSnapV09175(origMap, pt.x, pt.y);
+        if (!snap || snap.protectedTile) continue;
+        if (!regionMap[snap.key]) {
+            regionMap[snap.key] = snap;
+            seedMap[snap.key] = true;
+            regionList.push(snap);
+            queue.push({ snap: snap, dist: 0 });
+            if (snap.baseHeight < minSeedBase) minSeedBase = snap.baseHeight;
+        }
+    }
+    if (!regionList.length) return { regionMap: regionMap, regionList: regionList };
+
+    if (tfLiveSculptUndoRefV09185 && tfLiveSculptUndoRefV09185.surfaces) {
+        var liveSurfs = tfLiveSculptUndoRefV09185.surfaces;
+        for (i = 0; i < liveSurfs.length; i++) {
+            snap = tfGetOrigTileSnapV09175(origMap, liveSurfs[i].x, liveSurfs[i].y);
+            if (!snap || snap.protectedTile) continue;
+            if (!regionMap[snap.key]) {
+                regionMap[snap.key] = snap;
+                seedMap[snap.key] = true;
+                regionList.push(snap);
+                queue.push({ snap: snap, dist: 0 });
+            }
+        }
+    }
+
+    var MAX_SMOOTH_TILES = 3500;
+    var MAX_HILLSIDE_DIST = 24;
+    var qi = 0;
+    while (qi < queue.length && regionList.length < MAX_SMOOTH_TILES) {
+        var item = queue[qi++];
+        if (item.dist >= MAX_HILLSIDE_DIST) continue;
+        var cur = item.snap;
+        for (var dy = -1; dy <= 1; dy++) {
+            for (var dx = -1; dx <= 1; dx++) {
+                if (!dx && !dy) continue;
+                var nSnap = tfGetOrigTileSnapV09175(origMap, cur.x + dx, cur.y + dy);
+                if (!nSnap || nSnap.protectedTile || regionMap[nSnap.key]) continue;
+                var isSloped = (nSnap.slope || 0) !== 0;
+                var isElevatedPlateau = nSnap.baseHeight >= minSeedBase && item.dist < 14;
+                if (!isSloped && !isElevatedPlateau) continue;
+                regionMap[nSnap.key] = nSnap;
+                regionList.push(nSnap);
+                queue.push({ snap: nSnap, dist: item.dist + 1 });
+                if (regionList.length >= MAX_SMOOTH_TILES) break;
+            }
+            if (regionList.length >= MAX_SMOOTH_TILES) break;
+        }
+    }
+    return { regionMap: regionMap, regionList: regionList };
+}
+
+function tfSmoothTerrainV09186() {
+    if (tfWorkingBusyV09175 || tfSceneryConfirmBusyV09175 || !tfSelectedTileListV09175.length) return;
+    if (typeof network !== "undefined" && network && network.mode !== "none") {
+        tfStatusTextV09175 = "Terraforming smooth requires single player mode.";
+        riverNotifyErrorV09145(PLUGIN_NAME, tfStatusTextV09175);
+        refreshWindow();
+        return;
+    }
+    cancelDrawingTool();
+
+    var origMap = {};
+    var reg = tfCollectSmoothRegionV09186(origMap);
+    var regionList = reg.regionList || [];
+    var regionMap = reg.regionMap || {};
+    if (!regionList.length) {
+        tfStatusTextV09175 = "No unprotected tiles to smooth.";
+        refreshWindow();
+        return;
+    }
+
+    var cornerTileOffsets = [
+        [0, 0, 0],
+        [0, -1, 1],
+        [-1, -1, 2],
+        [-1, 0, 3]
+    ];
+    var mapSize = (typeof map !== "undefined" && map && map.size) ? map.size : { x: 256, y: 256 };
+    var vertexVals = {};
+    var freeVerts = [];
+    var seenVert = {};
+    var i, ox, oy;
+
+    for (i = 0; i < regionList.length; i++) {
+        var t = regionList[i];
+        for (oy = 0; oy <= 1; oy++) {
+            for (ox = 0; ox <= 1; ox++) {
+                var vx = t.x + ox, vy = t.y + oy;
+                if (vx < 1 || vy < 1 || vx >= mapSize.x || vy >= mapSize.y) continue;
+                var vk = vx + "," + vy;
+                if (seenVert[vk]) continue;
+                seenVert[vk] = true;
+                var sum = 0, cnt = 0, allInRegion = true;
+                for (var ci = 0; ci < 4; ci++) {
+                    var tx = vx + cornerTileOffsets[ci][0];
+                    var ty = vy + cornerTileOffsets[ci][1];
+                    var cornerIdx = cornerTileOffsets[ci][2];
+                    var s = tfGetOrigTileSnapV09175(origMap, tx, ty);
+                    if (!s || s.protectedTile || !regionMap[s.key]) {
+                        allInRegion = false;
+                    }
+                    if (s) {
+                        sum += s.corners[cornerIdx];
+                        cnt++;
+                    }
+                }
+                if (cnt > 0) {
+                    vertexVals[vk] = sum / cnt;
+                    if (allInRegion) freeVerts.push({ x: vx, y: vy, key: vk });
+                }
+            }
+        }
+    }
+
+    // Two floating-point weighted Laplacian passes (alpha 0.5) so multi-level steps ease smoothly before even-rounding.
+    var alpha = 0.5;
+    for (var pass = 0; pass < 2; pass++) {
+        var nextVals = {};
+        for (i = 0; i < freeVerts.length; i++) {
+            var fv = freeVerts[i];
+            var curH = vertexVals[fv.key];
+            var wSum = 0, wTotal = 0;
+            for (var ndy = -1; ndy <= 1; ndy++) {
+                for (var ndx = -1; ndx <= 1; ndx++) {
+                    if (!ndx && !ndy) continue;
+                    var nvk = (fv.x + ndx) + "," + (fv.y + ndy);
+                    if (typeof vertexVals[nvk] !== "number") continue;
+                    var w = (!ndx || !ndy) ? 1.0 : 0.5;
+                    wSum += vertexVals[nvk] * w;
+                    wTotal += w;
+                }
+            }
+            if (wTotal > 0) {
+                var avg = wSum / wTotal;
+                nextVals[fv.key] = curH + (avg - curH) * alpha;
+            }
+        }
+        for (i = 0; i < freeVerts.length; i++) {
+            var k2 = freeVerts[i].key;
+            if (typeof nextVals[k2] === "number") vertexVals[k2] = nextVals[k2];
+        }
+    }
+
+    var finalCornerH = {};
+    for (i = 0; i < freeVerts.length; i++) {
+        var fk = freeVerts[i].key;
+        finalCornerH[fk] = clamp(Math.round(vertexVals[fk] / 2) * 2, TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
+    }
+
+    var styleRes = tfResolveSelectedGroundStyleV09175();
+    var wallRes = tfResolveSelectedWallStyleV09177();
+    var singleG = styleRes.active ? styleRes.active.index : -1;
+    var singleW = wallRes.active ? wallRes.active.index : -1;
+    var resolvedBands = tfElevationBandsEnabledV09185 ? tfResolveAllBandsV09185() : null;
+    var plan = { changes: [], changeMap: {}, skippedProtected: 0 };
+
+    for (i = 0; i < regionList.length; i++) {
+        var ts = regionList[i];
+        var vCoords = [
+            [ts.x, ts.y],
+            [ts.x, ts.y + 1],
+            [ts.x + 1, ts.y + 1],
+            [ts.x + 1, ts.y]
+        ];
+        var targetCorners = [];
+        for (var ci2 = 0; ci2 < 4; ci2++) {
+            var vk2 = vCoords[ci2][0] + "," + vCoords[ci2][1];
+            targetCorners.push(typeof finalCornerH[vk2] === "number" ? finalCornerH[vk2] : ts.corners[ci2]);
+        }
+        var prof = tfResolveTileProfileFromCornersV09175(targetCorners);
+        var heightChanged = prof.baseHeight !== ts.baseHeight || prof.slope !== ts.slope;
+        if (!heightChanged) continue;
+        var chItem = {
+            x: ts.x, y: ts.y, key: ts.key, orig: ts,
+            newBase: prof.baseHeight, newSlope: prof.slope,
+            newStyle: ts.surfaceStyle, newEdge: ts.edgeStyle, heightChanged: true
+        };
+        plan.changes.push(chItem);
+        plan.changeMap[ts.key] = chItem;
+    }
+
+    function neighborForSmooth(nx, ny) {
+        var nk = nx + "," + ny;
+        if (plan.changeMap[nk]) return { baseHeight: plan.changeMap[nk].newBase, slope: plan.changeMap[nk].newSlope };
+        return tfGetOrigTileSnapV09175(origMap, nx, ny);
+    }
+    for (i = 0; i < plan.changes.length; i++) {
+        var smCh = plan.changes[i];
+        var paintChoice = tfResolveTilePaintV09185(smCh.x, smCh.y, smCh.newBase, smCh.newSlope, singleG, singleW, resolvedBands, neighborForSmooth);
+        smCh.newStyle = paintChoice.groundIndex >= 0 ? paintChoice.groundIndex : smCh.orig.surfaceStyle;
+        smCh.newEdge = paintChoice.wallIndex >= 0 ? paintChoice.wallIndex : smCh.orig.edgeStyle;
+    }
+
+    if (!plan.changes.length) {
+        tfStatusTextV09175 = "Mountain is already smooth.";
+        tfApplyTileSelectionV09175();
+        refreshWindow();
+        return;
+    }
+
+    var dragState = { origMap: origMap, appliedKeys: {} };
+    var scan = tfCollectSceneryConflictsV09175(plan.changes, origMap);
+    if (scan.items.length > 0) {
+        tfPromptSceneryOverwriteV09175(scan, dragState, plan, 0, "Smoothed");
+        return;
+    }
+    tfWritePlannedChangesV09175(dragState, plan);
+    tfLiveSculptUndoRefV09185 = tfCommitUndoRecordV09175(plan, [], 0);
+    log("TERRAFORMING SMOOTH: region=" + regionList.length + ", modified=" + plan.changes.length + ".");
+    tfStatusTextV09175 = "Smoothed mountain across " + plan.changes.length + " tile(s).";
+    tfApplyTileSelectionV09175();
+    refreshWindow();
+}
+
+function tfResolveTerrainStyleObjectsV09187(tStyle) {
+    if (!tStyle || tStyle.baseKey === "none") return { trees: [], shrubs: [], missing: [] };
+    var treeAvail = riverGetAvailableTreesV09140((tStyle.baseKey === "forest" || tStyle.baseKey === "tropical") ? tStyle.baseKey : "forest");
+    var shrubAvail = riverGetAvailableShrubsAndRocksV09149();
+    var treeById = {}, shrubById = {}, i;
+    for (i = 0; i < treeAvail.length; i++) {
+        if (treeAvail[i] && treeAvail[i].identifier) treeById[treeAvail[i].identifier.toLowerCase()] = treeAvail[i];
+    }
+    for (i = 0; i < shrubAvail.length; i++) {
+        if (shrubAvail[i] && shrubAvail[i].identifier) shrubById[shrubAvail[i].identifier.toLowerCase()] = shrubAvail[i];
+    }
+    var resolvedTrees = [], resolvedShrubs = [], missing = [];
+    var rawTrees = tStyle.trees || [];
+    for (i = 0; i < rawTrees.length && resolvedTrees.length < TROPICAL_TREE_MAX_SLOTS; i++) {
+        var tc = rawTrees[i];
+        if (!tc || !tc.id) continue;
+        var foundT = treeById[String(tc.id).toLowerCase()];
+        if (foundT) resolvedTrees.push({ tree: foundT, config: tc, configIndex: i });
+        else missing.push(String(tc.id));
+    }
+    var rawShrubs = tStyle.shrubs || [];
+    for (i = 0; i < rawShrubs.length && resolvedShrubs.length < TROPICAL_TREE_MAX_SLOTS; i++) {
+        var sc = rawShrubs[i];
+        if (!sc || !sc.id) continue;
+        var foundS = shrubById[String(sc.id).toLowerCase()];
+        if (foundS) resolvedShrubs.push({ tree: foundS, config: sc, configIndex: i });
+        else missing.push(String(sc.id));
+    }
+    return { trees: resolvedTrees, shrubs: resolvedShrubs, missing: missing };
+}
+
+function tfApplyZoneSceneryV09187(onDone) {
+    function finishEarly(statusMsg, resultObj) {
+        if (statusMsg) tfStatusTextV09175 = statusMsg;
+        if (typeof onDone === "function") onDone(resultObj || { placed: 0, total: 0 });
+        else refreshWindow();
+    }
+    if (tfWorkingBusyV09175 || tfSceneryConfirmBusyV09175 || !tfSelectedTileListV09175.length) {
+        finishEarly(null, { placed: 0, total: 0, skipped: true });
+        return;
+    }
+    if (!tfZonesMasterEnabledV09189) {
+        finishEarly("Zones & Styles is Off (turn it on to place scenery).", { placed: 0, total: 0, disabled: true });
+        return;
+    }
+    if (typeof network !== "undefined" && network && network.mode !== "none") {
+        tfStatusTextV09175 = "Terraforming scenery requires single player mode.";
+        riverNotifyErrorV09145(PLUGIN_NAME, tfStatusTextV09175);
+        finishEarly(tfStatusTextV09175, { placed: 0, total: 0, error: "multiplayer" });
+        return;
+    }
+    cancelDrawingTool();
+
+    var origMap = {};
+    var reg = tfCollectSmoothRegionV09186(origMap);
+    var regionList = reg.regionList || [];
+    var regionMap = reg.regionMap || {};
+    if (tfLiveSculptUndoRefV09185 && tfLiveSculptUndoRefV09185.surfaces) {
+        for (var si = 0; si < tfLiveSculptUndoRefV09185.surfaces.length; si++) {
+            var sRef = tfLiveSculptUndoRefV09185.surfaces[si];
+            var rk = sRef.x + "," + sRef.y;
+            if (regionMap[rk]) continue;
+            var rSnap = tfGetOrigTileSnapV09175(origMap, sRef.x, sRef.y);
+            if (!rSnap || rSnap.protectedTile) continue;
+            regionMap[rk] = rSnap;
+            regionList.push(rSnap);
+        }
+    }
+    if (!regionList.length) {
+        finishEarly("No sculpted or selected land tiles found.", { placed: 0, total: 0 });
+        return;
+    }
+
+    var buckets = {};
+    var bucketOrder = [];
+    var eligibleCount = 0;
+    var skippedSteep = 0;
+    var skippedOccupied = 0;
+    var bandsOn = !!tfElevationBandsEnabledV09185;
+    for (var i = 0; i < regionList.length; i++) {
+        var rTile = regionList[i];
+        var sf = getSurface(rTile.x, rTile.y);
+        var tile = (typeof map !== "undefined" && map && typeof map.getTile === "function") ? map.getTile(rTile.x, rTile.y) : null;
+        if (rTile.protectedTile || !sf || !tile || sf.waterHeight > 0 || !riverIsOwnedSurface(sf)) continue;
+        var elLen = typeof tile.numElements === "number" ? tile.numElements : (tile.elements ? tile.elements.length : 0);
+        if (elLen !== 1) {
+            skippedOccupied++;
+            continue;
+        }
+        var slope = sf.slope || 0;
+        if ((slope & 16) !== 0) {
+            skippedSteep++;
+            continue;
+        }
+        var stId = bandsOn
+            ? (tfBandStyleIdsV09187[tfPickBandIndexForTileV09185(rTile.x, rTile.y, sf.baseHeight, slope)] || "none")
+            : (tfSingleStyleIdV09187 || "none");
+        var tStyle = tfFindTerrainStyleByIdV09187(stId);
+        if (!tStyle || tStyle.baseKey === "none") continue;
+        eligibleCount++;
+        if (!buckets[tStyle.id]) {
+            buckets[tStyle.id] = { style: tStyle, tiles: [] };
+            bucketOrder.push(buckets[tStyle.id]);
+        }
+        buckets[tStyle.id].tiles.push({ x: rTile.x, y: rTile.y, slope: slope });
+    }
+
+    if (!bucketOrder.length || !eligibleCount) {
+        finishEarly(skippedSteep > 0
+            ? ("Skipped " + skippedSteep + " steep tile(s); no eligible scenery zone tiles.")
+            : null, { placed: 0, total: 0, skippedSteep: skippedSteep, empty: true });
+        return;
+    }
+
+    var allowCoOccupy = !!(typeof cheats !== "undefined" && cheats && cheats.disableClearanceChecks);
+    var allJobs = [];
+    var missingNames = [];
+    for (var bi = 0; bi < bucketOrder.length; bi++) {
+        var bk = bucketOrder[bi];
+        var resObjs = tfResolveTerrainStyleObjectsV09187(bk.style);
+        if (!resObjs.trees.length && !resObjs.shrubs.length) {
+            if (resObjs.missing.length) missingNames.push(bk.style.name);
+            continue;
+        }
+        var plan = riverPlanUnifiedSceneryV09152(
+            bk.tiles,
+            resObjs.trees,
+            resObjs.shrubs,
+            bk.style.treeDensity,
+            bk.style.shrubDensity,
+            allowCoOccupy,
+            null
+        );
+        for (var pi = 0; pi < plan.placements.length; pi++) {
+            allJobs.push(plan.placements[pi]);
+        }
+    }
+
+    if (!allJobs.length) {
+        finishEarly(missingNames.length
+            ? ('Style items not loaded in park (' + missingNames.join(", ") + ').')
+            : ("No scenery fit across " + eligibleCount + " eligible tile(s)."),
+            { placed: 0, total: 0, eligible: eligibleCount });
+        return;
+    }
+    if (typeof context === "undefined" || !context ||
+        typeof context.queryAction !== "function" || typeof context.executeAction !== "function") {
+        finishEarly(null, { placed: 0, total: 0 });
+        return;
+    }
+
+    tfWorkingBusyV09175 = true;
+    tfStatusTextV09175 = "Placing " + allJobs.length + " scenery item(s)...";
+    refreshWindow();
+
+    var placedItems = [];
+    var placedCountMap = {};
+    riverRunQueuedActionsV09129(allJobs, "smallsceneryplace", function (job) {
+        return {
+            x: job.x * TILE_SIZE,
+            y: job.y * TILE_SIZE,
+            z: 0,
+            direction: job.direction,
+            object: job.objectIndex,
+            quadrant: job.quadrant,
+            primaryColour: job.primaryColour,
+            secondaryColour: job.secondaryColour,
+            tertiaryColour: job.tertiaryColour
+        };
+    }, function (job) {
+        var resolvedZ = 0;
+        var tile = (typeof map !== "undefined" && map && typeof map.getTile === "function") ? map.getTile(job.x, job.y) : null;
+        if (tile) {
+            var tLen = typeof tile.numElements === "number" ? tile.numElements : (tile.elements ? tile.elements.length : 0);
+            for (var ei = tLen - 1; ei >= 1; ei--) {
+                var el = typeof tile.getElement === "function" ? tile.getElement(ei) : (tile.elements ? tile.elements[ei] : null);
+                if (!el || el.type !== "small_scenery") continue;
+                if (el.object !== job.objectIndex || (el.quadrant || 0) !== (job.quadrant || 0)) continue;
+                var bz = typeof el.baseZ === "number" ? el.baseZ : (typeof el.baseHeight === "number" ? el.baseHeight * TERRAIN_BASE_STEP_Z : 0);
+                var ck = job.x + "," + job.y + ":" + job.objectIndex + ":" + (job.quadrant || 0) + ":" + bz;
+                if (!placedCountMap[ck]) {
+                    placedCountMap[ck] = true;
+                    resolvedZ = bz;
+                    break;
+                }
+            }
+        }
+        if (!resolvedZ) {
+            var sf2 = getSurface(job.x, job.y);
+            if (sf2) resolvedZ = sf2.baseHeight * TERRAIN_BASE_STEP_Z;
+        }
+        placedItems.push({
+            kind: "small_scenery",
+            tx: job.x, ty: job.y,
+            x: job.x * TILE_SIZE, y: job.y * TILE_SIZE, z: resolvedZ,
+            object: job.objectIndex,
+            quadrant: job.quadrant || 0,
+            direction: job.direction
+        });
+    }, function (res) {
+        tfWorkingBusyV09175 = false;
+        if (placedItems.length > 0) {
+            tfCommitUndoRecordV09175(null, [], 0, placedItems);
+        }
+        var extra = skippedSteep > 0 ? (" (" + skippedSteep + " steep skipped)") : (skippedOccupied > 0 ? (" (" + skippedOccupied + " occupied)") : "");
+        tfStatusTextV09175 = "Placed " + res.placed + "/" + res.total + " scenery item(s) across " + eligibleCount + " tile(s)." + extra;
+        log("TERRAFORMING SCENERY: placed=" + res.placed + "/" + res.total + ", eligible=" + eligibleCount + ", skippedSteep=" + skippedSteep + ", skippedOccupied=" + skippedOccupied + ".");
+        if (typeof onDone === "function") onDone({ placed: res.placed, total: res.total, eligible: eligibleCount, skippedSteep: skippedSteep });
+        else refreshWindow();
+    });
+}
+
+function tfStartElevateToolV09175() {
+    if (tfWorkingBusyV09175 || tfSceneryConfirmBusyV09175 || !tfSelectedTileListV09175.length) return;
+    if (typeof network !== "undefined" && network && network.mode !== "none") {
+        tfStatusTextV09175 = "Terraforming elevation requires single player mode.";
+        riverNotifyErrorV09145(PLUGIN_NAME, tfStatusTextV09175);
+        refreshWindow();
+        return;
+    }
+    if (tfIsElevatingV09175) {
+        cancelDrawingTool();
+        tfApplyTileSelectionV09175();
+        refreshWindow();
+        return;
+    }
+    cancelDrawingTool();
+    captureOriginalTileSelection();
+    tfIsElevatingV09175 = true;
+    tfApplyTileSelectionV09175();
+    tfStatusTextV09175 = "Click and drag straight up or down to raise/lower selected land.";
+
+    ui.activateTool({
+        id: TF_ELEVATE_TOOL_ID_V09175,
+        cursor: "up_down_arrow",
+        onDown: function (e) {
+            if (!tfIsElevatingV09175 || tfWorkingBusyV09175 || tfSceneryConfirmBusyV09175) return;
+            tfLiveSculptUndoRefV09185 = null;
+            var styleRes = tfResolveSelectedGroundStyleV09175();
+            var wallRes = tfResolveSelectedWallStyleV09177();
+            tfElevateDragActiveV09175 = true;
+            tfElevateDragStateV09175 = {
+                startScreenY: e && e.screenCoords ? e.screenCoords.y : 0,
+                paintStyleIndex: styleRes.active ? styleRes.active.index : -1,
+                paintEdgeIndex: wallRes.active ? wallRes.active.index : -1,
+                origMap: {},
+                appliedKeys: {},
+                lastDelta: 0,
+                lastPlan: null
+            };
+        },
+        onMove: function (e) {
+            if (!tfIsElevatingV09175 || !tfElevateDragActiveV09175 || !tfElevateDragStateV09175 || !e.isDown) return;
+            var st = tfElevateDragStateV09175;
+            var screenY = e && e.screenCoords ? e.screenCoords.y : st.startScreenY;
+            var rawDelta = Math.round((st.startScreenY - screenY) / TF_DRAG_PIXELS_PER_STEP_V09175);
+            var delta = clamp(rawDelta, -120, 120);
+            if (delta === st.lastDelta) return;
+            st.lastDelta = delta;
+            if (delta === 0) {
+                st.lastPlan = null;
+                tfWritePlannedChangesV09175(st, null);
+                tfStatusTextV09175 = "Drag delta: 0 levels (release to cancel)";
+            } else {
+                var plan = tfPlanElevationV09175(
+                    tfSelectedTileListV09175,
+                    delta,
+                    tfSlopeRatioV09175,
+                    tfBaseSlopeRatioV09179,
+                    tfTopShapeV09175,
+                    st.paintStyleIndex,
+                    st.paintEdgeIndex,
+                    st.origMap,
+                    tfSlopeCurveV09181
+                );
+                st.lastPlan = plan;
+                tfWritePlannedChangesV09175(st, plan);
+                var signStr = delta > 0 ? ("+" + delta) : String(delta);
+                tfStatusTextV09175 = "Elevating: " + signStr + " level(s) (" + plan.changes.length + " tiles)";
+            }
+            refreshWindow();
+        },
+        onUp: function () {
+            if (!tfElevateDragActiveV09175) return;
+            tfFinishElevationDragV09175(false);
+        },
+        onFinish: function () {
+            if (tfElevateDragActiveV09175 && tfElevateDragStateV09175) {
+                tfFinishElevationDragV09175(false);
+            }
+            tfIsElevatingV09175 = false;
+            tfElevateDragActiveV09175 = false;
+            refreshWindow();
+        }
+    });
+    refreshWindow();
+}
+
+function tfUndoLastBuildV09175() {
+    if (tfWorkingBusyV09175 || tfSceneryConfirmBusyV09175 || !tfUndoStackV09175.length) return;
+    cancelDrawingTool();
+    tfLiveSculptUndoRefV09185 = null;
+    var rec = tfUndoStackV09175.pop();
+    var placedScenery = rec.placedSceneryV09187 || [];
+    var removedScenery = rec.removedPreExistingV09166 || [];
+
+    function restoreSurfacesAndCleared() {
+        var restored = 0;
+        for (var i = 0; i < (rec.surfaces ? rec.surfaces.length : 0); i++) {
+            var snap = rec.surfaces[i];
+            var sf = getSurface(snap.x, snap.y);
+            if (!sf) continue;
+            tfApplySurfaceStateV09182(
+                sf,
+                snap.baseHeight,
+                snap.clearanceHeight,
+                snap.slope,
+                snap.surfaceStyle,
+                snap.edgeStyle
+            );
+            restored++;
+        }
+        if (removedScenery.length > 0) {
+            tfWorkingBusyV09175 = true;
+            tfStatusTextV09175 = "Restoring cleared scenery...";
+            refreshWindow();
+            riverPlaceSavedSceneryListV09166(removedScenery, function (res) {
+                tfWorkingBusyV09175 = false;
+                tfStatusTextV09175 = "Undid elevation (" + restored + " tiles, " + res.placed + " scenery restored).";
+                tfApplyTileSelectionV09175();
+                refreshWindow();
+            });
+            return;
+        }
+        if (restored === 0 && placedScenery.length > 0) {
+            tfStatusTextV09175 = "Undid placed zone scenery (" + placedScenery.length + " item(s) removed).";
+        } else {
+            tfStatusTextV09175 = "Undid last elevation (" + restored + " tile(s) restored).";
+        }
+        tfApplyTileSelectionV09175();
+        refreshWindow();
+    }
+
+    if (placedScenery.length > 0) {
+        tfWorkingBusyV09175 = true;
+        tfStatusTextV09175 = "Removing placed zone scenery...";
+        refreshWindow();
+        riverExecuteSceneryRemovalsV09166(placedScenery, null, function () {
+            tfWorkingBusyV09175 = false;
+            restoreSurfacesAndCleared();
+        });
+        return;
+    }
+    restoreSurfacesAndCleared();
+}
+
+function tfDoneSculptV09177() {
+    if (tfWorkingBusyV09175 || tfSceneryConfirmBusyV09175) return;
+    cancelDrawingTool();
+    function finalizeSelection(statusOverride) {
+        tfLiveSculptUndoRefV09185 = null;
+        tfSelectedTileMapV09175 = {};
+        tfSelectedTileListV09175 = [];
+        tfUiTileCoordsV09175 = [];
+        tfSelectionHistoryV09175 = [];
+        savedTileSelection = null;
+        if (typeof ui !== "undefined" && ui && ui.tileSelection) {
+            try {
+                ui.tileSelection.range = null;
+                ui.tileSelection.tiles = [];
+            } catch (_err) {}
+        }
+        if (statusOverride) {
+            tfStatusTextV09175 = statusOverride;
+        } else {
+            tfStatusTextV09175 = tfUndoStackV09175.length > 0
+                ? "Terrain sculpt done. Select land to continue or click Undo."
+                : "Terrain selection cleared.";
+        }
+        refreshWindow();
+    }
+    if (tfZonesMasterEnabledV09189 && tfSelectedTileListV09175.length > 0) {
+        tfApplyZoneSceneryV09187(function (res) {
+            if (res && res.placed > 0) {
+                var extra = res.skippedSteep > 0 ? (" (" + res.skippedSteep + " steep skipped)") : "";
+                finalizeSelection("Done: placed " + res.placed + " scenery item(s)." + extra + " Select land or click Undo.");
+            } else {
+                finalizeSelection((res && res.skippedSteep > 0 && !res.error)
+                    ? ("Done (skipped " + res.skippedSteep + " steep tile(s)).")
+                    : null);
+            }
+        });
+        return;
+    }
+    finalizeSelection(null);
+}
+
+function tfResetAllStateV09175(keepUndo) {
+    if (typeof tfCloseZonesWindowV09187 === "function") tfCloseZonesWindowV09187();
+    tfCancelSceneryOverwriteV09175(true);
+    tfCancelOwnToolsOnlyV09175();
+    tfWorkingBusyV09175 = false;
+    tfLiveSculptUndoRefV09185 = null;
+    tfSelectedTileMapV09175 = {};
+    tfSelectedTileListV09175 = [];
+    tfUiTileCoordsV09175 = [];
+    tfSelectionHistoryV09175 = [];
+    if (!keepUndo) tfUndoStackV09175 = [];
+    tfStatusTextV09175 = "Select land, then drag up/down with Change Elevation.";
+}
+
+function tfGetStyleDisplayNameForIdV09187(styleId) {
+    var found = tfFindTerrainStyleByIdV09187(styleId);
+    if (found && found.name) return found.name;
+    var noneSt = tfFindTerrainStyleByIdV09187("none");
+    return (noneSt && noneSt.name) ? noneSt.name : "-none-";
+}
+
+function tfFormatZoneTexPairV09188(groundName, wallName) {
+    var g = String(groundName || "Keep");
+    var w = String(wallName || "Keep");
+    if (g === "-Keep Current-") g = "Keep";
+    if (w === "-Keep Current-") w = "Keep";
+    var full = g + " / " + w;
+    if (full.length <= 21) return full;
+    var gShort = tfShortLabelV09185(g, 11);
+    var wShort = tfShortLabelV09185(w, 7);
+    return gShort + " / " + wShort;
+}
+
+function tfFormatSingleTexSummaryV09188() {
+    var gRes = tfResolveSelectedGroundStyleV09175();
+    var wRes = tfResolveSelectedWallStyleV09177();
+    var gName = gRes.active ? gRes.active.label : "Keep";
+    var wName = wRes.active ? wRes.active.label : "Keep";
+    if (gName === "-Keep Current-") gName = "Keep";
+    if (wName === "-Keep Current-") wName = "Keep";
+    return "Ground: " + tfShortLabelV09185(gName, 14) + "  |  Wall: " + tfShortLabelV09185(wName, 12);
+}
+
+function tfFormatSingleStyleSummaryV09188() {
+    return "Scenery Style: " + tfGetStyleDisplayNameForIdV09187(tfSingleStyleIdV09187);
+}
+
+function tfCountActiveBandsV09189() {
+    var cnt = 0;
+    for (var i = 0; i < 4; i++) {
+        if (i === 3 || tfBandEnabledV09189[i]) cnt++;
+    }
+    return cnt;
+}
+
+function tfGetLowestActiveUpperThresholdV09189() {
+    for (var i = 2; i >= 0; i--) {
+        if (tfBandEnabledV09189[i]) return tfBandLevelsV09185[i];
+    }
+    return null;
+}
+
+function tfGetMainTerraformTabHeightV09189() {
+    if (!tfZonesMasterEnabledV09189) return 401;
+    if (!tfElevationBandsEnabledV09185) return 415;
+    return 401 + tfCountActiveBandsV09189() * 14;
+}
+
+function tfToggleZonesMasterV09189(checked) {
+    tfZonesMasterEnabledV09189 = !!checked;
+    if (!tfZonesMasterEnabledV09189 && typeof tfCloseZonesWindowV09187 === "function") {
+        tfCloseZonesWindowV09187();
+    }
+    tfRepaintLiveSculptV09185(tfZonesMasterEnabledV09189 ? "Zones & Styles ON" : "Zones & Styles OFF (colors kept as-is)");
+    maybeAutoSaveUserSettings();
+    refreshWindow();
+}
+
+function tfToggleBandEnabledV09189(zoneIdx, checked) {
+    if (zoneIdx < 0 || zoneIdx > 2) return;
+    tfBandEnabledV09189[zoneIdx] = !!checked;
+    var zoneTitle = TF_BAND_ZONE_LABELS_V09185[zoneIdx].replace(":", "");
+    tfRepaintLiveSculptV09185(zoneTitle + " zone " + (checked ? "shown" : "hidden"));
+    maybeAutoSaveUserSettings();
+    refreshWindow();
+}
+
+function tfResetBandZoneDefaultsV09187() {
+    tfBandEnabledV09189 = [true, true, true, true];
+    tfBandLevelsV09185 = TF_BAND_DEFAULT_LEVELS_V09185.slice();
+    tfBandsNaturalEdgesV09185 = true;
+    tfBandGroundIdsV09185 = ["", "", "", ""];
+    tfBandWallIdsV09185 = ["", "", "", ""];
+    tfBandsInitializedV09185 = false;
+    tfEnsureBandDefaultsV09185();
+    tfBandStyleIdsV09187 = TF_DEFAULT_BAND_STYLE_IDS_V09187.slice();
+    tfSingleStyleIdV09187 = "none";
+    tfRepaintLiveSculptV09185("Zones reset to defaults");
+    maybeAutoSaveUserSettings();
+    refreshWindow();
+}
+
+function tfHasZonesChildPopupOpenV09187() {
+    if (typeof riverIsPopupOpenByClassV09169 !== "function") return false;
+    return riverIsPopupOpenByClassV09169(STYLE_EDITOR_WINDOW_CLASS_V09163) ||
+        riverIsPopupOpenByClassV09169(VISUAL_PICKER_WINDOW_CLASS) ||
+        riverIsPopupOpenByClassV09169(STYLE_SAVE_AS_WINDOW_CLASS_V09163) ||
+        riverIsPopupOpenByClassV09169(STYLE_INFO_DIALOG_CLASS_V09163) ||
+        riverIsPopupOpenByClassV09169(riverConfirmWindowClassV09147);
+}
+
+function tfCloseZonesWindowV09187() {
+    if (typeof ui === "undefined" || !ui || typeof ui.getWindow !== "function") return;
+    var w = ui.getWindow(TF_ZONES_WINDOW_CLASS_V09187);
+    if (w) {
+        closeVisualObjectPickerV09126();
+        if (riverStyleEditorOpenV09163 && riverStyleEditorTargetV09187 === "terrain") {
+            riverCloseStyleEditorV09163(false);
+        }
+        tfZonesInternalCloseV09187 = true;
+        try { w.close(); } finally { tfZonesInternalCloseV09187 = false; }
+        if (typeof riverOnPopupClosedV09169 === "function") riverOnPopupClosedV09169(TF_ZONES_WINDOW_CLASS_V09187);
+    }
+}
+
+function tfRefreshZonesWindowV09187() {
+    if (typeof ui === "undefined" || !ui || typeof ui.getWindow !== "function") return;
+    var zWin = ui.getWindow(TF_ZONES_WINDOW_CLASS_V09187);
+    if (!zWin) return;
+    if (typeof riverClosingPopupSetV09169 !== "undefined" && riverClosingPopupSetV09169[TF_ZONES_WINDOW_CLASS_V09187]) return;
+    var bandsOn = !!tfElevationBandsEnabledV09185;
+    var locked = tfHasZonesChildPopupOpenV09187() || tfWorkingBusyV09175;
+    var sortedTfStyles = tfGetSortedTerrainStylesV09187();
+    var styleNames = [];
+    var styleIdxById = {};
+    for (var si = 0; si < sortedTfStyles.length; si++) {
+        styleNames.push(sortedTfStyles[si].name);
+        styleIdxById[sortedTfStyles[si].id] = si;
+    }
+
+    var bandChk = zWin.findWidget("tfZonesBandsCheckbox");
+    if (bandChk) { bandChk.isChecked = bandsOn; bandChk.isDisabled = locked; }
+    var natChk = zWin.findWidget("tfZonesNaturalEdgesCheckbox");
+    if (natChk) { natChk.isChecked = !!tfBandsNaturalEdgesV09185; natChk.isDisabled = locked || !bandsOn; }
+
+    var headerNames = ["tfBandsZoneHeader", "tfBandsAboveHeader", "tfBandsGroundHeader", "tfBandsWallHeader", "tfBandsStyleHeader"];
+    for (var hi = 0; hi < headerNames.length; hi++) {
+        var hw = zWin.findWidget(headerNames[hi]);
+        if (hw) { hw.isVisible = bandsOn; hw.isDisabled = locked; }
+    }
+
+    var resolvedBands = tfResolveAllBandsV09185();
+    var lowestUpper = tfGetLowestActiveUpperThresholdV09189();
+    for (var bi = 0; bi < 4; bi++) {
+        var bInfo = resolvedBands[bi];
+        var zoneEnabled = (bi === 3 || !!tfBandEnabledV09189[bi]);
+        var rowLocked = locked || !zoneEnabled;
+        var zChk = zWin.findWidget("tfZoneBandEnabledChk_" + bi);
+        if (zChk) {
+            zChk.isVisible = bandsOn;
+            zChk.isChecked = zoneEnabled;
+            zChk.isDisabled = locked || (bi === 3);
+        }
+        if (bi < 3) {
+            var lvSpn = zWin.findWidget("tfZoneBandLevelSpn_" + bi);
+            if (lvSpn) {
+                lvSpn.isVisible = bandsOn;
+                lvSpn.text = String(tfBandLevelsV09185[bi]);
+                lvSpn.isDisabled = rowLocked;
+            }
+        } else {
+            var baseLbl = zWin.findWidget("tfZoneBandBaseLvlLabel");
+            if (baseLbl) {
+                baseLbl.isVisible = bandsOn;
+                baseLbl.text = typeof lowestUpper === "number" ? ("<= Lvl " + lowestUpper) : "All levels";
+                baseLbl.isDisabled = rowLocked;
+            }
+        }
+        var bgBtn = zWin.findWidget("tfZoneBandGroundBtn_" + bi);
+        if (bgBtn) {
+            bgBtn.isVisible = bandsOn;
+            bgBtn.isDisabled = rowLocked;
+            var bgPrev = tfGetTerrainSwatchPreviewImageIdV09177(bInfo.groundActive, "tf-bg-" + bi, TF_BAND_SWATCH_CANVAS_W_V09185, TF_BAND_SWATCH_CANVAS_H_V09185);
+            if (typeof bgPrev === "number") bgBtn.image = bgPrev;
+            else bgBtn.text = tfShortLabelV09185(bInfo.groundActive.label, 5);
+            bgBtn.tooltip = TF_BAND_ZONE_LABELS_V09185[bi].replace(":", "") + " Ground: " + bInfo.groundActive.label;
+        }
+        var bwBtn = zWin.findWidget("tfZoneBandWallBtn_" + bi);
+        if (bwBtn) {
+            bwBtn.isVisible = bandsOn;
+            bwBtn.isDisabled = rowLocked;
+            var bwPrev = tfGetTerrainSwatchPreviewImageIdV09177(bInfo.wallActive, "tf-bw-" + bi, TF_BAND_SWATCH_CANVAS_W_V09185, TF_BAND_SWATCH_CANVAS_H_V09185);
+            if (typeof bwPrev === "number") bwBtn.image = bwPrev;
+            else bwBtn.text = tfShortLabelV09185(bInfo.wallActive.label, 5);
+            bwBtn.tooltip = TF_BAND_ZONE_LABELS_V09185[bi].replace(":", "") + " Wall: " + bInfo.wallActive.label;
+        }
+        var bStId = tfBandStyleIdsV09187[bi];
+        if (!tfFindTerrainStyleByIdV09187(bStId)) {
+            bStId = "none";
+            tfBandStyleIdsV09187[bi] = bStId;
+        }
+        var bStObj = tfFindTerrainStyleByIdV09187(bStId);
+        var bDrop = zWin.findWidget("tfZoneBandStyleDrop_" + bi);
+        if (bDrop) {
+            bDrop.isVisible = bandsOn;
+            bDrop.isDisabled = rowLocked;
+            bDrop.items = styleNames;
+            bDrop.selectedIndex = typeof styleIdxById[bStId] === "number" ? styleIdxById[bStId] : 0;
+        }
+        var bEdit = zWin.findWidget("tfZoneBandStyleEdit_" + bi);
+        if (bEdit) {
+            bEdit.isVisible = bandsOn;
+            bEdit.isDisabled = rowLocked || !bStObj || bStObj.baseKey === "none";
+        }
+        var bDel = zWin.findWidget("tfZoneBandStyleDel_" + bi);
+        if (bDel) {
+            var canBandDel = !!(bStObj && !bStObj.isBuiltIn && bStObj.baseKey !== "none");
+            bDel.isVisible = bandsOn;
+            bDel.isDisabled = rowLocked || !canBandDel;
+            bDel.tooltip = canBandDel ? ('Delete custom style "' + bStObj.name + '"') : "Only custom styles can be deleted";
+        }
+    }
+
+    var hintLbl = zWin.findWidget("tfZonesHintLabel");
+    if (hintLbl) { hintLbl.isVisible = bandsOn; hintLbl.isDisabled = locked; }
+
+    var gRes = tfResolveSelectedGroundStyleV09175();
+    var wRes = tfResolveSelectedWallStyleV09177();
+    var sgLbl = zWin.findWidget("tfZoneSingleGroundLabel");
+    if (sgLbl) { sgLbl.isVisible = !bandsOn; sgLbl.isDisabled = locked; }
+    var sgName = zWin.findWidget("tfZoneSingleGroundName");
+    if (sgName) { sgName.isVisible = !bandsOn; sgName.isDisabled = locked; sgName.text = gRes.active ? gRes.active.label : "-Keep Current-"; }
+    var sgBtn = zWin.findWidget("tfZoneSingleGroundBtn");
+    if (sgBtn) {
+        sgBtn.isVisible = !bandsOn;
+        sgBtn.isDisabled = locked;
+        var gPrev = tfGetTerrainSwatchPreviewImageIdV09177(gRes.active, "tf-ground-btn", SWATCH_CANVAS_W, SWATCH_CANVAS_H);
+        if (typeof gPrev === "number") sgBtn.image = gPrev;
+        else sgBtn.text = gRes.active.shortText || gRes.active.label.slice(0, 6);
+    }
+    var swLbl = zWin.findWidget("tfZoneSingleWallLabel");
+    if (swLbl) { swLbl.isVisible = !bandsOn; swLbl.isDisabled = locked; }
+    var swName = zWin.findWidget("tfZoneSingleWallName");
+    if (swName) { swName.isVisible = !bandsOn; swName.isDisabled = locked; swName.text = wRes.active ? wRes.active.label : "-Keep Current-"; }
+    var swBtn = zWin.findWidget("tfZoneSingleWallBtn");
+    if (swBtn) {
+        swBtn.isVisible = !bandsOn;
+        swBtn.isDisabled = locked;
+        var wPrev = tfGetTerrainSwatchPreviewImageIdV09177(wRes.active, "tf-wall-btn", SWATCH_CANVAS_W, SWATCH_CANVAS_H);
+        if (typeof wPrev === "number") swBtn.image = wPrev;
+        else swBtn.text = wRes.active.shortText || wRes.active.label.slice(0, 6);
+    }
+    if (!tfFindTerrainStyleByIdV09187(tfSingleStyleIdV09187)) tfSingleStyleIdV09187 = "none";
+    var sStObj = tfFindTerrainStyleByIdV09187(tfSingleStyleIdV09187);
+    var sDropLbl = zWin.findWidget("tfZoneSingleStyleLabel");
+    if (sDropLbl) { sDropLbl.isVisible = !bandsOn; sDropLbl.isDisabled = locked; }
+    var sDrop = zWin.findWidget("tfZoneSingleStyleDrop");
+    if (sDrop) {
+        sDrop.isVisible = !bandsOn;
+        sDrop.isDisabled = locked;
+        sDrop.items = styleNames;
+        sDrop.selectedIndex = typeof styleIdxById[tfSingleStyleIdV09187] === "number" ? styleIdxById[tfSingleStyleIdV09187] : 0;
+    }
+    var sEdit = zWin.findWidget("tfZoneSingleStyleEdit");
+    if (sEdit) {
+        sEdit.isVisible = !bandsOn;
+        sEdit.isDisabled = locked || !sStObj || sStObj.baseKey === "none";
+    }
+    var sDel = zWin.findWidget("tfZoneSingleStyleDel");
+    if (sDel) {
+        sDel.isVisible = !bandsOn;
+        sDel.isDisabled = locked || !sStObj || !!sStObj.isBuiltIn || sStObj.baseKey === "none";
+    }
+
+    var footerY = bandsOn ? 250 : 174;
+    var rstBtn = zWin.findWidget("tfZonesResetBtn");
+    if (rstBtn) { rstBtn.isVisible = bandsOn; rstBtn.y = footerY; rstBtn.isDisabled = locked; }
+    var doneBtn = zWin.findWidget("tfZonesCloseBtn");
+    if (doneBtn) { doneBtn.y = footerY; doneBtn.isDisabled = locked; }
+    var targetH = bandsOn ? 282 : 206;
+    if (typeof zWin.height === "number" && zWin.height !== targetH) zWin.height = targetH;
+}
+
+function tfBuildZonesWindowWidgetsV09187() {
+    var bandsOn = !!tfElevationBandsEnabledV09185;
+    var sortedTfStyles = tfGetSortedTerrainStylesV09187();
+    var styleNames = [];
+    var styleIdxById = {};
+    for (var si = 0; si < sortedTfStyles.length; si++) {
+        styleNames.push(sortedTfStyles[si].name);
+        styleIdxById[sortedTfStyles[si].id] = si;
+    }
+    var resolvedBands = tfResolveAllBandsV09185();
+    var gRes = tfResolveSelectedGroundStyleV09175();
+    var wRes = tfResolveSelectedWallStyleV09177();
+    var groundPreviewId = tfGetTerrainSwatchPreviewImageIdV09177(gRes.active, "tf-ground-btn", SWATCH_CANVAS_W, SWATCH_CANVAS_H);
+    var wallPreviewId = tfGetTerrainSwatchPreviewImageIdV09177(wRes.active, "tf-wall-btn", SWATCH_CANVAS_W, SWATCH_CANVAS_H);
+    var footerY = bandsOn ? 250 : 174;
+
+    var widgets = [
+        {
+            type: "checkbox", name: "tfZonesBandsCheckbox", x: 12, y: 22, width: 280, height: 15,
+            text: "Color by Elevation (Zones 1-4)", isChecked: bandsOn,
+            tooltip: "Paint Top/High/Mid/Base textures and apply per-zone scenery styles",
+            onChange: function (checked) {
+                tfElevationBandsEnabledV09185 = !!checked;
+                tfRepaintLiveSculptV09185(tfElevationBandsEnabledV09185 ? "Elevation bands ON" : "Single texture mode");
+                maybeAutoSaveUserSettings();
+                refreshWindow();
+            }
+        },
+        {
+            type: "checkbox", name: "tfZonesNaturalEdgesCheckbox", x: 304, y: 22, width: 152, height: 15,
+            text: "Natural edges", isChecked: !!tfBandsNaturalEdgesV09185, isDisabled: !bandsOn,
+            tooltip: "Add organic height scatter along zone borders",
+            onChange: function (checked) {
+                tfBandsNaturalEdgesV09185 = !!checked;
+                tfRepaintLiveSculptV09185(tfBandsNaturalEdgesV09185 ? "Natural edges ON" : "Natural edges OFF");
+                maybeAutoSaveUserSettings();
+                refreshWindow();
+            }
+        },
+        { type: "label", name: "tfBandsZoneHeader", x: 12, y: 44, width: 62, height: 14, text: "Zone", isVisible: bandsOn },
+        { type: "label", name: "tfBandsAboveHeader", x: 76, y: 44, width: 60, height: 14, text: "Above Lvl", isVisible: bandsOn },
+        { type: "label", name: "tfBandsGroundHeader", x: 142, y: 44, width: 46, height: 14, text: "Ground", isVisible: bandsOn },
+        { type: "label", name: "tfBandsWallHeader", x: 192, y: 44, width: 46, height: 14, text: "Wall", isVisible: bandsOn },
+        { type: "label", name: "tfBandsStyleHeader", x: 242, y: 44, width: 214, height: 14, text: "Scenery Style", isVisible: bandsOn }
+    ];
+
+    var lowestUpper = tfGetLowestActiveUpperThresholdV09189();
+    for (var bi = 0; bi < 4; bi++) {
+        (function (zoneIdx) {
+            var rowY = 60 + zoneIdx * 42;
+            var bInfo = resolvedBands[zoneIdx];
+            var gPrevId = tfGetTerrainSwatchPreviewImageIdV09177(bInfo.groundActive, "tf-bg-" + zoneIdx, TF_BAND_SWATCH_CANVAS_W_V09185, TF_BAND_SWATCH_CANVAS_H_V09185);
+            var wPrevId = tfGetTerrainSwatchPreviewImageIdV09177(bInfo.wallActive, "tf-bw-" + zoneIdx, TF_BAND_SWATCH_CANVAS_W_V09185, TF_BAND_SWATCH_CANVAS_H_V09185);
+            var zoneTitle = TF_BAND_ZONE_LABELS_V09185[zoneIdx].replace(":", "");
+            var zoneEnabled = (zoneIdx === 3 || !!tfBandEnabledV09189[zoneIdx]);
+            var stId = tfBandStyleIdsV09187[zoneIdx] || "none";
+            var stObj = tfFindTerrainStyleByIdV09187(stId);
+            var canBandDel = !!(stObj && !stObj.isBuiltIn && stObj.baseKey !== "none");
+            widgets.push({
+                type: "checkbox", name: "tfZoneBandEnabledChk_" + zoneIdx, x: 12, y: rowY + 10, width: 60, height: 15,
+                text: zoneTitle, isChecked: zoneEnabled, isVisible: bandsOn, isDisabled: zoneIdx === 3,
+                tooltip: zoneIdx === 3
+                    ? "Base zone is always active for terrain below higher active zones"
+                    : ("Show or hide " + zoneTitle + " zone (when hidden, the next lower active zone takes over)"),
+                onChange: function (checked) { tfToggleBandEnabledV09189(zoneIdx, checked); }
+            });
+            if (zoneIdx < 3) {
+                widgets.push({
+                    type: "spinner", name: "tfZoneBandLevelSpn_" + zoneIdx, x: 76, y: rowY + 10, width: 60, height: 15,
+                    text: String(tfBandLevelsV09185[zoneIdx]), isVisible: bandsOn, isDisabled: !zoneEnabled,
+                    tooltip: zoneTitle + " starts above this terrain level (1..124)",
+                    onDecrement: function () { tfAdjustBandThresholdV09185(zoneIdx, -1); },
+                    onIncrement: function () { tfAdjustBandThresholdV09185(zoneIdx, 1); }
+                });
+            } else {
+                widgets.push({
+                    type: "label", name: "tfZoneBandBaseLvlLabel", x: 76, y: rowY + 11, width: 60, height: 14,
+                    text: typeof lowestUpper === "number" ? ("<= Lvl " + lowestUpper) : "All levels",
+                    isVisible: bandsOn
+                });
+            }
+            widgets.push(Object.assign({
+                type: "button", name: "tfZoneBandGroundBtn_" + zoneIdx, x: 142, y: rowY,
+                width: TF_BAND_SWATCH_BTN_W_V09185, height: TF_BAND_SWATCH_BTN_H_V09185,
+                border: true, isVisible: bandsOn, isDisabled: !zoneEnabled,
+                tooltip: zoneTitle + " Ground: " + bInfo.groundActive.label,
+                onClick: function () { tfOpenTerrainVisualPickerV09177("ground", zoneIdx); }
+            }, (typeof gPrevId === "number")
+                ? { image: gPrevId }
+                : { text: tfShortLabelV09185(bInfo.groundActive.label, 5) }));
+            widgets.push(Object.assign({
+                type: "button", name: "tfZoneBandWallBtn_" + zoneIdx, x: 192, y: rowY,
+                width: TF_BAND_SWATCH_BTN_W_V09185, height: TF_BAND_SWATCH_BTN_H_V09185,
+                border: true, isVisible: bandsOn, isDisabled: !zoneEnabled,
+                tooltip: zoneTitle + " Wall: " + bInfo.wallActive.label,
+                onClick: function () { tfOpenTerrainVisualPickerV09177("wall", zoneIdx); }
+            }, (typeof wPrevId === "number")
+                ? { image: wPrevId }
+                : { text: tfShortLabelV09185(bInfo.wallActive.label, 5) }));
+            widgets.push({
+                type: "dropdown", name: "tfZoneBandStyleDrop_" + zoneIdx, x: 242, y: rowY + 9, width: 148, height: 15,
+                items: styleNames,
+                selectedIndex: typeof styleIdxById[stId] === "number" ? styleIdxById[stId] : 0,
+                isVisible: bandsOn, isDisabled: !zoneEnabled,
+                tooltip: zoneTitle + " scenery style placed by Apply Scenery",
+                onChange: function (idx) {
+                    var list = tfGetSortedTerrainStylesV09187();
+                    if (idx >= 0 && idx < list.length) {
+                        tfBandStyleIdsV09187[zoneIdx] = list[idx].id;
+                        maybeAutoSaveUserSettings();
+                        refreshWindow();
+                    }
+                }
+            });
+            widgets.push({
+                type: "button", name: "tfZoneBandStyleEdit_" + zoneIdx, x: 394, y: rowY + 7, width: 38, height: 22,
+                text: "Edit", isVisible: bandsOn, isDisabled: !zoneEnabled || !stObj || stObj.baseKey === "none",
+                tooltip: "Edit this terrain style (or Save As...)",
+                onClick: function () { riverOpenStyleEditorV09163({ target: "terrain", styleId: tfBandStyleIdsV09187[zoneIdx], zoneIndex: zoneIdx }); }
+            });
+            widgets.push({
+                type: "button", name: "tfZoneBandStyleDel_" + zoneIdx, x: 436, y: rowY + 7, width: 22, height: 22,
+                image: "demolish", isVisible: bandsOn, isDisabled: !zoneEnabled || !canBandDel,
+                tooltip: canBandDel ? ('Delete custom style "' + stObj.name + '"') : "Only custom styles can be deleted",
+                onClick: function () { tfDeleteTerrainStyleWithConfirmV09187(tfBandStyleIdsV09187[zoneIdx], zoneIdx); }
+            });
+        })(bi);
+    }
+
+    widgets.push(
+        {
+            type: "label", name: "tfZonesHintLabel", x: 12, y: 230, width: 444, height: 14, isVisible: bandsOn,
+            text: "Edge cliffs automatically use the next lower zone's wall texture."
+        },
+        { type: "label", name: "tfZoneSingleGroundLabel", x: 12, y: 66, width: 48, height: 14, text: "Ground:", isVisible: !bandsOn },
+        { type: "label", name: "tfZoneSingleGroundName", x: 12, y: 84, width: 152, height: 14, text: gRes.active.label, isVisible: !bandsOn },
+        Object.assign({
+            type: "button", name: "tfZoneSingleGroundBtn", x: 168, y: 56, width: SWATCH_BTN_WIDTH, height: SWATCH_BTN_HEIGHT,
+            border: true, isVisible: !bandsOn,
+            tooltip: "Ground texture: " + gRes.active.label,
+            onClick: function () { tfOpenTerrainVisualPickerV09177("ground"); }
+        }, (typeof groundPreviewId === "number")
+            ? { image: groundPreviewId }
+            : { text: gRes.active.shortText || gRes.active.label.slice(0, 6) }),
+        { type: "label", name: "tfZoneSingleWallLabel", x: 236, y: 66, width: 42, height: 14, text: "Wall:", isVisible: !bandsOn },
+        { type: "label", name: "tfZoneSingleWallName", x: 236, y: 84, width: 152, height: 14, text: wRes.active.label, isVisible: !bandsOn },
+        Object.assign({
+            type: "button", name: "tfZoneSingleWallBtn", x: 394, y: 56, width: SWATCH_BTN_WIDTH, height: SWATCH_BTN_HEIGHT,
+            border: true, isVisible: !bandsOn,
+            tooltip: "Wall texture: " + wRes.active.label,
+            onClick: function () { tfOpenTerrainVisualPickerV09177("wall"); }
+        }, (typeof wallPreviewId === "number")
+            ? { image: wallPreviewId }
+            : { text: wRes.active.shortText || wRes.active.label.slice(0, 6) }),
+        { type: "label", name: "tfZoneSingleStyleLabel", x: 12, y: 138, width: 92, height: 14, text: "Scenery Style:", isVisible: !bandsOn },
+        {
+            type: "dropdown", name: "tfZoneSingleStyleDrop", x: 108, y: 136, width: 282, height: 15,
+            items: styleNames,
+            selectedIndex: typeof styleIdxById[tfSingleStyleIdV09187] === "number" ? styleIdxById[tfSingleStyleIdV09187] : 0,
+            isVisible: !bandsOn,
+            tooltip: "Terrain scenery style placed by Apply Scenery",
+            onChange: function (idx) {
+                var list = tfGetSortedTerrainStylesV09187();
+                if (idx >= 0 && idx < list.length) {
+                    tfSingleStyleIdV09187 = list[idx].id;
+                    maybeAutoSaveUserSettings();
+                    refreshWindow();
+                }
+            }
+        },
+        {
+            type: "button", name: "tfZoneSingleStyleEdit", x: 394, y: 133, width: 38, height: 22,
+            text: "Edit", isVisible: !bandsOn,
+            isDisabled: !tfFindTerrainStyleByIdV09187(tfSingleStyleIdV09187) || tfFindTerrainStyleByIdV09187(tfSingleStyleIdV09187).baseKey === "none",
+            onClick: function () { riverOpenStyleEditorV09163({ target: "terrain", styleId: tfSingleStyleIdV09187, zoneIndex: null }); }
+        },
+        {
+            type: "button", name: "tfZoneSingleStyleDel", x: 436, y: 133, width: 22, height: 22,
+            image: "demolish", isVisible: !bandsOn,
+            isDisabled: !tfFindTerrainStyleByIdV09187(tfSingleStyleIdV09187) || tfFindTerrainStyleByIdV09187(tfSingleStyleIdV09187).isBuiltIn,
+            tooltip: "Only custom styles can be deleted",
+            onClick: function () { tfDeleteTerrainStyleWithConfirmV09187(tfSingleStyleIdV09187, null); }
+        },
+        {
+            type: "button", name: "tfZonesResetBtn", x: 12, y: footerY, width: 112, height: 22,
+            text: "Reset Defaults", isVisible: bandsOn,
+            tooltip: "Reset zone toggles, thresholds, textures, and styles to factory defaults",
+            onClick: tfResetBandZoneDefaultsV09187
+        },
+        {
+            type: "button", name: "tfZonesCloseBtn", x: 368, y: footerY, width: 88, height: 22,
+            text: "Done",
+            tooltip: "Close Zones & Terrain Styles",
+            onClick: tfCloseZonesWindowV09187
+        }
+    );
+    return widgets;
+}
+
+function tfOpenZonesWindowV09187() {
+    if (!tfZonesMasterEnabledV09189 || tfWorkingBusyV09175 || tfSceneryConfirmBusyV09175 || generationInProgress) return null;
+    if (typeof ui === "undefined" || !ui || typeof ui.openWindow !== "function") return null;
+    var existing = ui.getWindow(TF_ZONES_WINDOW_CLASS_V09187);
+    if (existing && !(typeof riverClosingPopupSetV09169 !== "undefined" && riverClosingPopupSetV09169[TF_ZONES_WINDOW_CLASS_V09187])) {
+        existing.bringToFront();
+        return existing;
+    }
+    cancelDrawingTool();
+    var winH = tfElevationBandsEnabledV09185 ? 282 : 206;
+    var desc = {
+        classification: TF_ZONES_WINDOW_CLASS_V09187,
+        title: "Zones & Terrain Styles",
+        width: 468,
+        height: winH,
+        colours: [9, 9, 9],
+        widgets: tfBuildZonesWindowWidgetsV09187(),
+        onClose: function () {
+            if (tfZonesInternalCloseV09187) return;
+            closeVisualObjectPickerV09126();
+            if (riverStyleEditorOpenV09163 && riverStyleEditorTargetV09187 === "terrain") {
+                riverCloseStyleEditorV09163(false);
+            }
+            if (typeof riverOnPopupClosedV09169 === "function") riverOnPopupClosedV09169(TF_ZONES_WINDOW_CLASS_V09187);
+        }
+    };
+    var mainWin = ui.getWindow(WINDOW_CLASS);
+    if (mainWin && typeof mainWin.x === "number" && typeof mainWin.y === "number") {
+        var targetX = mainWin.x + mainWin.width + 6;
+        var targetY = Math.max(30, mainWin.y);
+        if (typeof ui.width === "number" && targetX + desc.width > ui.width - 8) {
+            targetX = Math.max(8, mainWin.x - desc.width - 6);
+        }
+        if (typeof ui.height === "number" && targetY + desc.height > ui.height - 8) {
+            targetY = Math.max(30, ui.height - desc.height - 8);
+        }
+        desc.x = targetX;
+        desc.y = targetY;
+    }
+    var opened = ui.openWindow(desc);
+    if (typeof riverOnPopupOpenedV09169 === "function") riverOnPopupOpenedV09169(false, TF_ZONES_WINDOW_CLASS_V09187);
+    return opened;
+}
+
+function tfRefreshWindowWidgetsV09175(win, modalLocked) {
+    if (!win) return;
+    var wSpn = win.findWidget("tfWidthSpinner");
+    if (wSpn) {
+        wSpn.text = String(tfBrushWidthV09175);
+        wSpn.isDisabled = modalLocked;
+    }
+    var lSpn = win.findWidget("tfLengthSpinner");
+    if (lSpn) {
+        lSpn.text = String(tfBrushLengthV09175);
+        lSpn.isDisabled = modalLocked;
+    }
+    var sumLbl = win.findWidget("tfSelectionSummaryLabel");
+    if (sumLbl) sumLbl.text = tfFormatBrushSummaryV09175();
+
+    var selBtn = win.findWidget("tfSelectLandButton");
+    if (selBtn) {
+        selBtn.isPressed = tfIsSelectingV09175;
+        selBtn.isDisabled = modalLocked;
+    }
+    var eraseBtn = win.findWidget("tfEraseLandButton");
+    if (eraseBtn) {
+        eraseBtn.isPressed = tfIsErasingV09175;
+        eraseBtn.isDisabled = modalLocked || tfSelectedTileListV09175.length === 0;
+    }
+    var undoSelBtn = win.findWidget("tfUndoSelectButton");
+    if (undoSelBtn) {
+        undoSelBtn.isDisabled = modalLocked || tfSelectionHistoryV09175.length === 0;
+    }
+    var clearSelBtn = win.findWidget("tfClearLandButton");
+    if (clearSelBtn) {
+        clearSelBtn.isDisabled = modalLocked || tfSelectedTileListV09175.length === 0;
+    }
+
+    var peakSpn = win.findWidget("tfPeakSlopeSpinner");
+    if (peakSpn) {
+        peakSpn.text = tfSlopeRatioV09175 + ":1";
+        peakSpn.isDisabled = modalLocked;
+    }
+    var baseSpn = win.findWidget("tfBaseSlopeSpinner");
+    if (baseSpn) {
+        baseSpn.text = tfBaseSlopeRatioV09179 + ":1";
+        baseSpn.isDisabled = modalLocked;
+    }
+    var topDrop = win.findWidget("tfTopShapeDropdown");
+    if (topDrop) {
+        topDrop.selectedIndex = tfTopShapeV09175 === "flat" ? 1 : 0;
+        topDrop.isDisabled = modalLocked;
+    }
+    var curveDrop = win.findWidget("tfCurveDropdown");
+    if (curveDrop) {
+        curveDrop.selectedIndex = tfGetCurveIndexV09181(tfSlopeCurveV09181);
+        curveDrop.isDisabled = modalLocked || tfSlopeRatioV09175 === tfBaseSlopeRatioV09179;
+    }
+    var hintLbl = win.findWidget("tfSlopeHintLabel");
+    if (hintLbl) hintLbl.text = tfGetSlopeHintV09175(tfSlopeRatioV09175, tfBaseSlopeRatioV09179, tfSlopeCurveV09181);
+
+    var masterOn = !!tfZonesMasterEnabledV09189;
+    var bandsOn = !!tfElevationBandsEnabledV09185;
+    var showBandRows = masterOn && bandsOn;
+    var showSingleRows = masterOn && !bandsOn;
+    var lowestUpper = tfGetLowestActiveUpperThresholdV09189();
+    var activeCount = tfCountActiveBandsV09189();
+    var summaryH = !masterOn ? 40 : (bandsOn ? (40 + activeCount * 14) : 54);
+
+    var masterChk = win.findWidget("tfZonesMasterCheckbox");
+    if (masterChk) {
+        masterChk.isChecked = masterOn;
+        masterChk.isDisabled = modalLocked || tfWorkingBusyV09175;
+    }
+    var zonesBtn = win.findWidget("tfOpenZonesButton");
+    if (zonesBtn) zonesBtn.isDisabled = modalLocked || tfWorkingBusyV09175 || !masterOn;
+
+    var summaryBox = win.findWidget("tfZoneSummaryGroupBox");
+    if (summaryBox) {
+        summaryBox.height = summaryH;
+        summaryBox.text = masterOn
+            ? (bandsOn ? ("Zones: " + activeCount + " Active (" + (tfBandsNaturalEdgesV09185 ? "Natural" : "Crisp") + ")") : "Zone & Style Summary (Single)")
+            : "Zone & Style Summary (Off)";
+    }
+    var offLbl = win.findWidget("tfMainZonesOffLabel");
+    if (offLbl) {
+        offLbl.isVisible = !masterOn;
+        offLbl.isDisabled = modalLocked;
+    }
+
+    var hdrNames = ["tfMainZoneHdrZone", "tfMainZoneHdrLvl", "tfMainZoneHdrTex", "tfMainZoneHdrStyle"];
+    for (var hi = 0; hi < hdrNames.length; hi++) {
+        var hdrW = win.findWidget(hdrNames[hi]);
+        if (hdrW) { hdrW.isVisible = showBandRows; hdrW.isDisabled = modalLocked; }
+    }
+    var resolvedBands = tfResolveAllBandsV09185();
+    var visibleSlot = 0;
+    for (var bi = 0; bi < 4; bi++) {
+        var bInfo = resolvedBands[bi];
+        var zoneActive = showBandRows && (bi === 3 || !!tfBandEnabledV09189[bi]);
+        var rowY = 280 + visibleSlot * 14;
+        if (zoneActive) visibleSlot++;
+        var rn = win.findWidget("tfMainZoneRowName_" + bi);
+        if (rn) { rn.isVisible = zoneActive; rn.isDisabled = modalLocked; rn.y = rowY; }
+        var rl = win.findWidget("tfMainZoneRowLvl_" + bi);
+        if (rl) {
+            rl.isVisible = zoneActive;
+            rl.isDisabled = modalLocked;
+            rl.y = rowY;
+            rl.text = bi < 3 ? (">" + tfBandLevelsV09185[bi]) : (typeof lowestUpper === "number" ? ("<=" + lowestUpper) : "ALL");
+        }
+        var rt = win.findWidget("tfMainZoneRowTex_" + bi);
+        if (rt) {
+            rt.isVisible = zoneActive;
+            rt.isDisabled = modalLocked;
+            rt.y = rowY;
+            rt.text = tfFormatZoneTexPairV09188(bInfo.groundActive.label, bInfo.wallActive.label);
+        }
+        var rs = win.findWidget("tfMainZoneRowStyle_" + bi);
+        if (rs) {
+            rs.isVisible = zoneActive;
+            rs.isDisabled = modalLocked;
+            rs.y = rowY;
+            rs.text = tfShortLabelV09185(tfGetStyleDisplayNameForIdV09187(tfBandStyleIdsV09187[bi]), 15);
+        }
+    }
+    var sTexLbl = win.findWidget("tfMainSingleTexLabel");
+    if (sTexLbl) {
+        sTexLbl.isVisible = showSingleRows;
+        sTexLbl.isDisabled = modalLocked;
+        sTexLbl.text = tfFormatSingleTexSummaryV09188();
+    }
+    var sStLbl = win.findWidget("tfMainSingleStyleLabel");
+    if (sStLbl) {
+        sStLbl.isVisible = showSingleRows;
+        sStLbl.isDisabled = modalLocked;
+        sStLbl.text = tfFormatSingleStyleSummaryV09188();
+    }
+
+    var sculptY = 247 + summaryH + 6;
+    var sculptBox = win.findWidget("tfSculptGroupBox");
+    if (sculptBox) sculptBox.y = sculptY;
+    var elevBtn = win.findWidget("tfChangeElevationButton");
+    if (elevBtn) {
+        elevBtn.y = sculptY + 17;
+        elevBtn.isPressed = tfIsElevatingV09175;
+        elevBtn.isDisabled = modalLocked || tfSelectedTileListV09175.length === 0;
+    }
+    var smoothBtn = win.findWidget("tfSmoothButton");
+    if (smoothBtn) {
+        smoothBtn.y = sculptY + 17;
+        smoothBtn.isDisabled = modalLocked || tfSelectedTileListV09175.length === 0 || tfWorkingBusyV09175;
+    }
+    var doneBtn = win.findWidget("tfDoneButton");
+    if (doneBtn) {
+        doneBtn.y = sculptY + 17;
+        doneBtn.isDisabled = modalLocked || tfSelectedTileListV09175.length === 0 || tfWorkingBusyV09175;
+    }
+    var undoBuildBtn = win.findWidget("tfUndoBuildButton");
+    if (undoBuildBtn) {
+        undoBuildBtn.y = sculptY + 17;
+        undoBuildBtn.isDisabled = modalLocked || tfUndoStackV09175.length === 0 || tfWorkingBusyV09175;
+    }
+    var stLbl = win.findWidget("tfStatusLabel");
+    if (stLbl) {
+        stLbl.y = sculptY + 48;
+        stLbl.text = tfStatusTextV09175;
+    }
+    if (activeTab === "terraform") {
+        var bottomY = sculptY + 80;
+        var autoChk = win.findWidget("autoSaveSettingsCheckbox");
+        if (autoChk) autoChk.y = bottomY + 3;
+        var saveNowBtn = win.findWidget("saveUserSettingsButton");
+        if (saveNowBtn) saveNowBtn.y = bottomY;
+        var desiredH = getMainWindowTabHeightV09175("terraform");
+        if (typeof win.height === "number" && win.height !== desiredH) {
+            win.height = desiredH;
+        }
+    }
+}
+
+function buildTerraformTabWidgetsV09175() {
+    var modalLocked = typeof riverIsAnyPopupOpenV09169 === "function" ? !!riverIsAnyPopupOpenV09169() : false;
+    var masterOn = !!tfZonesMasterEnabledV09189;
+    var bandsOn = !!tfElevationBandsEnabledV09185;
+    var showBandRows = masterOn && bandsOn;
+    var showSingleRows = masterOn && !bandsOn;
+    var resolvedBands = tfResolveAllBandsV09185();
+    var lowestUpper = tfGetLowestActiveUpperThresholdV09189();
+    var activeCount = tfCountActiveBandsV09189();
+    var summaryH = !masterOn ? 40 : (bandsOn ? (40 + activeCount * 14) : 54);
+    var sculptY = 247 + summaryH + 6;
+    var bottomY = sculptY + 80;
+    var zoneSummaryWidgets = [
+        { type: "label", name: "tfMainZoneHdrZone", x: 16, y: 264, width: 34, height: 14, text: "ZONE", isVisible: showBandRows, isDisabled: modalLocked },
+        { type: "label", name: "tfMainZoneHdrLvl", x: 52, y: 264, width: 38, height: 14, text: "LVL", isVisible: showBandRows, isDisabled: modalLocked },
+        { type: "label", name: "tfMainZoneHdrTex", x: 92, y: 264, width: 132, height: 14, text: "GROUND / WALL", isVisible: showBandRows, isDisabled: modalLocked },
+        { type: "label", name: "tfMainZoneHdrStyle", x: 226, y: 264, width: 98, height: 14, text: "STYLE", isVisible: showBandRows, isDisabled: modalLocked }
+    ];
+    var visSlot = 0;
+    for (var ri = 0; ri < 4; ri++) {
+        var zoneActive = showBandRows && (ri === 3 || !!tfBandEnabledV09189[ri]);
+        var rowY = 280 + visSlot * 14;
+        if (zoneActive) visSlot++;
+        var bInfo = resolvedBands[ri];
+        zoneSummaryWidgets.push(
+            { type: "label", name: "tfMainZoneRowName_" + ri, x: 16, y: rowY, width: 34, height: 14, text: TF_BAND_ZONE_LABELS_V09185[ri], isVisible: zoneActive, isDisabled: modalLocked },
+            { type: "label", name: "tfMainZoneRowLvl_" + ri, x: 52, y: rowY, width: 38, height: 14, text: ri < 3 ? (">" + tfBandLevelsV09185[ri]) : (typeof lowestUpper === "number" ? ("<=" + lowestUpper) : "ALL"), isVisible: zoneActive, isDisabled: modalLocked },
+            { type: "label", name: "tfMainZoneRowTex_" + ri, x: 92, y: rowY, width: 132, height: 14, text: tfFormatZoneTexPairV09188(bInfo.groundActive.label, bInfo.wallActive.label), isVisible: zoneActive, isDisabled: modalLocked },
+            { type: "label", name: "tfMainZoneRowStyle_" + ri, x: 226, y: rowY, width: 98, height: 14, text: tfShortLabelV09185(tfGetStyleDisplayNameForIdV09187(tfBandStyleIdsV09187[ri]), 15), isVisible: zoneActive, isDisabled: modalLocked }
+        );
+    }
+
+    return [
+        // Group 1: Selection
+        { type: "groupbox", x: 8, y: 49, width: 324, height: 84, text: "Selection" },
+        { type: "label", name: "tfWidthLabel", x: 16, y: 67, width: 68, height: 14, text: "Width (X):", isDisabled: modalLocked },
+        {
+            type: "spinner", name: "tfWidthSpinner", x: 86, y: 65, width: 72, height: 15,
+            text: String(tfBrushWidthV09175), isDisabled: modalLocked,
+            tooltip: "Selection brush width X in tiles (1 to 64)",
+            onDecrement: function () {
+                if (tfBrushWidthV09175 > TF_BRUSH_MIN_SIZE_V09175) {
+                    tfBrushWidthV09175--;
+                    maybeAutoSaveUserSettings();
+                    refreshWindow();
+                }
+            },
+            onIncrement: function () {
+                if (tfBrushWidthV09175 < TF_BRUSH_MAX_SIZE_V09175) {
+                    tfBrushWidthV09175++;
+                    maybeAutoSaveUserSettings();
+                    refreshWindow();
+                }
+            }
+        },
+        { type: "label", name: "tfLengthLabel", x: 170, y: 67, width: 74, height: 14, text: "Length (Y):", isDisabled: modalLocked },
+        {
+            type: "spinner", name: "tfLengthSpinner", x: 246, y: 65, width: 76, height: 15,
+            text: String(tfBrushLengthV09175), isDisabled: modalLocked,
+            tooltip: "Selection brush length Y in tiles (1 to 64)",
+            onDecrement: function () {
+                if (tfBrushLengthV09175 > TF_BRUSH_MIN_SIZE_V09175) {
+                    tfBrushLengthV09175--;
+                    maybeAutoSaveUserSettings();
+                    refreshWindow();
+                }
+            },
+            onIncrement: function () {
+                if (tfBrushLengthV09175 < TF_BRUSH_MAX_SIZE_V09175) {
+                    tfBrushLengthV09175++;
+                    maybeAutoSaveUserSettings();
+                    refreshWindow();
+                }
+            }
+        },
+        { type: "label", name: "tfSelectionSummaryLabel", x: 16, y: 86, width: 308, height: 14, text: tfFormatBrushSummaryV09175() },
+        {
+            type: "button", name: "tfSelectLandButton", x: 16, y: 104, width: 120, height: 22,
+            text: "Select Land", isPressed: tfIsSelectingV09175, isDisabled: modalLocked,
+            tooltip: "Drag across tiles to paint with your X by Y brush",
+            onClick: function () { tfStartBrushToolV09175("select"); }
+        },
+        {
+            type: "button", name: "tfEraseLandButton", x: 142, y: 104, width: 64, height: 22,
+            text: "Erase", isPressed: tfIsErasingV09175,
+            isDisabled: modalLocked || tfSelectedTileListV09175.length === 0,
+            tooltip: "Drag across tiles to remove them from the selection",
+            onClick: function () { tfStartBrushToolV09175("erase"); }
+        },
+        {
+            type: "button", name: "tfUndoSelectButton", x: 212, y: 104, width: 52, height: 22,
+            text: "Undo", isDisabled: modalLocked || tfSelectionHistoryV09175.length === 0,
+            tooltip: "Undo the last selection or erase stroke",
+            onClick: tfUndoSelectionV09175
+        },
+        {
+            type: "button", name: "tfClearLandButton", x: 270, y: 104, width: 54, height: 22,
+            text: "Clear", isDisabled: modalLocked || tfSelectedTileListV09175.length === 0,
+            tooltip: "Clear all selected land tiles",
+            onClick: tfClearSelectionV09175
+        },
+
+        // Group 2: Grading
+        { type: "groupbox", name: "tfGradingGroupBox", x: 8, y: 139, width: 324, height: 78, text: "Grading" },
+        { type: "label", name: "tfPeakSlopeLabel", x: 16, y: 158, width: 70, height: 14, text: "Peak Slope:", isDisabled: modalLocked },
+        {
+            type: "spinner", name: "tfPeakSlopeSpinner", x: 88, y: 156, width: 68, height: 15,
+            text: tfSlopeRatioV09175 + ":1", isDisabled: modalLocked,
+            tooltip: "Slope ratio near the summit (1:1 to 50:1)",
+            onDecrement: function () {
+                if (tfSlopeRatioV09175 > TF_SLOPE_MIN_V09175) {
+                    tfSlopeRatioV09175--;
+                    maybeAutoSaveUserSettings();
+                    refreshWindow();
+                }
+            },
+            onIncrement: function () {
+                if (tfSlopeRatioV09175 < TF_SLOPE_MAX_V09175) {
+                    tfSlopeRatioV09175++;
+                    maybeAutoSaveUserSettings();
+                    refreshWindow();
+                }
+            }
+        },
+        { type: "label", name: "tfBaseSlopeLabel", x: 168, y: 158, width: 74, height: 14, text: "Base Slope:", isDisabled: modalLocked },
+        {
+            type: "spinner", name: "tfBaseSlopeSpinner", x: 244, y: 156, width: 80, height: 15,
+            text: tfBaseSlopeRatioV09179 + ":1", isDisabled: modalLocked,
+            tooltip: "Slope ratio near ground level (1:1 to 50:1)",
+            onDecrement: function () {
+                if (tfBaseSlopeRatioV09179 > TF_SLOPE_MIN_V09175) {
+                    tfBaseSlopeRatioV09179--;
+                    maybeAutoSaveUserSettings();
+                    refreshWindow();
+                }
+            },
+            onIncrement: function () {
+                if (tfBaseSlopeRatioV09179 < TF_SLOPE_MAX_V09175) {
+                    tfBaseSlopeRatioV09179++;
+                    maybeAutoSaveUserSettings();
+                    refreshWindow();
+                }
+            }
+        },
+        { type: "label", name: "tfTopShapeLabel", x: 16, y: 178, width: 32, height: 14, text: "Top:", isDisabled: modalLocked },
+        {
+            type: "dropdown", name: "tfTopShapeDropdown", x: 50, y: 176, width: 106, height: 15,
+            items: ["Rounded Top", "Flat Top"],
+            selectedIndex: tfTopShapeV09175 === "flat" ? 1 : 0,
+            isDisabled: modalLocked,
+            tooltip: "Rounded Top bevels edges into a mound/bowl; Flat Top keeps selected tiles level",
+            onChange: function (idx) {
+                tfTopShapeV09175 = idx === 1 ? "flat" : "rounded";
+                maybeAutoSaveUserSettings();
+                refreshWindow();
+            }
+        },
+        { type: "label", name: "tfCurveLabel", x: 168, y: 178, width: 44, height: 14, text: "Curve:", isDisabled: modalLocked },
+        {
+            type: "dropdown", name: "tfCurveDropdown", x: 214, y: 176, width: 110, height: 15,
+            items: TF_CURVE_PRESETS_V09181.map(function (c) { return c.label; }),
+            selectedIndex: tfGetCurveIndexV09181(tfSlopeCurveV09181),
+            isDisabled: modalLocked || tfSlopeRatioV09175 === tfBaseSlopeRatioV09179,
+            tooltip: "Transition curve from Peak to Base (Steep holds cliffs longer; Wide Base flares bottom out)",
+            onChange: function (idx) {
+                if (idx >= 0 && idx < TF_CURVE_PRESETS_V09181.length) {
+                    tfSlopeCurveV09181 = TF_CURVE_PRESETS_V09181[idx].id;
+                    maybeAutoSaveUserSettings();
+                    refreshWindow();
+                }
+            }
+        },
+        { type: "label", name: "tfSlopeHintLabel", x: 16, y: 197, width: 308, height: 14, text: tfGetSlopeHintV09175(tfSlopeRatioV09175, tfBaseSlopeRatioV09179, tfSlopeCurveV09181) },
+
+        // Zones & Styles master switch + popup button (outside report box)
+        {
+            type: "checkbox", name: "tfZonesMasterCheckbox", x: 10, y: 224, width: 178, height: 15,
+            text: "Zones & Styles", isChecked: masterOn, isDisabled: modalLocked || tfWorkingBusyV09175,
+            tooltip: "Turn off to keep existing tile colors as-is and skip all scenery placement",
+            onChange: tfToggleZonesMasterV09189
+        },
+        {
+            type: "button", name: "tfOpenZonesButton", x: 194, y: 221, width: 138, height: 22,
+            text: "Zones & Styles...", isDisabled: modalLocked || tfWorkingBusyV09175 || !masterOn,
+            tooltip: "Configure elevation paint bands, ground/wall textures, and per-zone scenery styles",
+            onClick: tfOpenZonesWindowV09187
+        },
+
+        // Dedicated Report Box: ONLY Zone & Style summary
+        {
+            type: "groupbox", name: "tfZoneSummaryGroupBox", x: 8, y: 247, width: 324, height: summaryH,
+            text: masterOn
+                ? (bandsOn ? ("Zones: " + activeCount + " Active (" + (tfBandsNaturalEdgesV09185 ? "Natural" : "Crisp") + ")") : "Zone & Style Summary (Single)")
+                : "Zone & Style Summary (Off)"
+        },
+        {
+            type: "label", name: "tfMainZonesOffLabel", x: 16, y: 264, width: 308, height: 14,
+            text: "Off: tile colors kept as-is; scenery skipped.", isVisible: !masterOn, isDisabled: modalLocked
+        },
+        { type: "label", name: "tfMainSingleTexLabel", x: 16, y: 264, width: 308, height: 14, text: tfFormatSingleTexSummaryV09188(), isVisible: showSingleRows, isDisabled: modalLocked },
+        { type: "label", name: "tfMainSingleStyleLabel", x: 16, y: 280, width: 308, height: 14, text: tfFormatSingleStyleSummaryV09188(), isVisible: showSingleRows, isDisabled: modalLocked }
+    ].concat(zoneSummaryWidgets).concat([
+
+        // Group 3: Sculpt Terrain
+        { type: "groupbox", name: "tfSculptGroupBox", x: 8, y: sculptY, width: 324, height: 74, text: "Sculpt Terrain" },
+        {
+            type: "button", name: "tfChangeElevationButton", x: 16, y: sculptY + 17, width: 120, height: 24,
+            text: "Change Elevation", isPressed: tfIsElevatingV09175,
+            isDisabled: modalLocked || tfSelectedTileListV09175.length === 0,
+            tooltip: "Activate, then click and drag mouse straight up or down to raise/lower land",
+            onClick: tfStartElevateToolV09175
+        },
+        {
+            type: "button", name: "tfSmoothButton", x: 140, y: sculptY + 17, width: 62, height: 24,
+            text: "Smooth",
+            isDisabled: modalLocked || tfSelectedTileListV09175.length === 0 || tfWorkingBusyV09175,
+            tooltip: "Smooth the selected peak and entire surrounding hillside (click again for softer slopes)",
+            onClick: tfSmoothTerrainV09186
+        },
+        {
+            type: "button", name: "tfDoneButton", x: 206, y: sculptY + 17, width: 58, height: 24,
+            text: "Done",
+            isDisabled: modalLocked || tfSelectedTileListV09175.length === 0 || tfWorkingBusyV09175,
+            tooltip: "Finish sculpting, place configured scenery (if Zones & Styles enabled), and clear selection",
+            onClick: tfDoneSculptV09177
+        },
+        {
+            type: "button", name: "tfUndoBuildButton", x: 268, y: sculptY + 17, width: 56, height: 24,
+            text: "Undo", isDisabled: modalLocked || tfUndoStackV09175.length === 0 || tfWorkingBusyV09175,
+            tooltip: "Revert the last scenery placement or elevation sculpt",
+            onClick: tfUndoLastBuildV09175
+        },
+        { type: "label", name: "tfStatusLabel", x: 16, y: sculptY + 48, width: 308, height: 18, text: tfStatusTextV09175 },
+
+        // Bottom settings persistence row (Terraforming tab)
+        {
+            type: "checkbox", name: "autoSaveSettingsCheckbox", x: 10, y: bottomY + 3, width: 200, height: 15,
+            text: "Auto-save settings", isChecked: autoSaveSettings, isDisabled: modalLocked,
+            tooltip: "Automatically remember your options whenever you change them",
+            onChange: function (checked) { setAutoSaveSettings(checked); }
+        },
+        {
+            type: "button", name: "saveUserSettingsButton", x: 246, y: bottomY, width: 86, height: 20,
+            text: "Save Now",
+            isDisabled: modalLocked || autoSaveSettings || generationInProgress || waterfallBuildBusy || waterfallWizardBusy,
+            tooltip: "Save current options as your default settings",
+            onClick: function () { saveUserSettings(false); }
+        }
+    ]);
 }
 
 function openMainWindow() {
@@ -23291,30 +26886,35 @@ function openMainWindow() {
         return;
     }
 
-    var startTabIndex = activeTab === "info" ? 1 : 0;
+    var startTabIndex = activeTab === "info" ? 2 : (activeTab === "terraform" ? 1 : 0);
     var winDesc = {
         classification: WINDOW_CLASS,
         title: PLUGIN_NAME,
         width: MAIN_WINDOW_WIDTH,
-        height: startTabIndex === 1 ? MAIN_WINDOW_INFO_HEIGHT : getRiverTabWindowHeight(),
+        height: getMainWindowTabHeightV09175(activeTab),
         colours: [7, 7, 7],
         tabIndex: startTabIndex,
         tabs: [
             { image: "water", widgets: buildRiverTabWidgets() },
+            { image: "map_gen_land", widgets: buildTerraformTabWidgetsV09175() },
             // Animated Information Kiosk "i" tab icon (SPR_TAB_KIOSKS_AND_FACILITIES_0), matching Scenery Manager.
             { image: { frameBase: 5367, frameCount: 8, frameDuration: 4 }, widgets: buildInfoTabWidgets() }
         ],
         onTabChange: function () {
+            if (typeof tfCloseZonesWindowV09187 === "function") tfCloseZonesWindowV09187();
             if (riverStyleEditorOpenV09163) riverCloseStyleEditorV09163(false);
             riverCancelSceneryOverwriteV09166(true);
+            if (typeof tfCancelSceneryOverwriteV09175 === "function") tfCancelSceneryOverwriteV09175(true);
             closeVisualObjectPickerV09126();
             riverCloseConfirmDialogV09147();
             riverCloseUndoPickerV09147(false);
             handleMainWindowTabChange();
         },
         onClose: function () {
+            if (typeof tfCloseZonesWindowV09187 === "function") tfCloseZonesWindowV09187();
             if (riverStyleEditorOpenV09163) riverCloseStyleEditorV09163(false);
             riverCancelSceneryOverwriteV09166(true);
+            if (typeof tfCancelSceneryOverwriteV09175 === "function") tfCancelSceneryOverwriteV09175(true);
             riverCloseStyleInfoDialogV09163();
             closeVisualObjectPickerV09126();
             riverCloseConfirmDialogV09147();
@@ -23342,6 +26942,7 @@ function monitorWindowClose() {
     windowWasOpen = false;
     if (riverStyleEditorOpenV09163) riverCloseStyleEditorV09163(false);
     riverCancelSceneryOverwriteV09166(true);
+    if (typeof tfResetAllStateV09175 === "function") tfResetAllStateV09175(true);
     riverCloseStyleInfoDialogV09163();
     riverPoints = [];
     riverStrokeStarts = [];
@@ -23364,7 +26965,9 @@ function monitorWindowClose() {
     activeEraseAddedKeysV09155 = [];
     activeEraseEligibleSetV09155 = null;
 
-    if (ui.tool && (ui.tool.id === TOOL_ID || ui.tool.id === ERASE_TOOL_ID)) {
+    if (ui.tool && (ui.tool.id === TOOL_ID || ui.tool.id === ERASE_TOOL_ID ||
+        ui.tool.id === TF_SELECT_TOOL_ID_V09175 || ui.tool.id === TF_ERASE_TOOL_ID_V09175 ||
+        ui.tool.id === TF_ELEVATE_TOOL_ID_V09175)) {
         try { ui.tool.cancel(); } catch (err) { log("Could not cancel active map tool after window close: " + err); }
     }
     restoreOriginalTileSelection();
@@ -23396,6 +26999,184 @@ registerPlugin({
     main: function () {
         if (typeof ui === "undefined") return;
         riverInitializeDefaultStylesV09163(true);
+var TF_TERRAIN_STYLE_BASE_KEYS_V09187 = ["none", "grassy", "forest", "rocky", "tropical"];
+var tfTerrainStylesV09187 = [];
+var tfCustomStyleSeqV09187 = 1;
+var TF_DEFAULT_BAND_STYLE_IDS_V09187 = ["none", "rocky", "forest", "grassy"];
+var tfBandStyleIdsV09187 = TF_DEFAULT_BAND_STYLE_IDS_V09187.slice();
+var tfSingleStyleIdV09187 = "none";
+var riverStyleEditorTargetV09187 = "river";
+var tfEditingStyleBandIdxV09187 = null;
+var tfZonesInternalCloseV09187 = false;
+function tfCloneTerrainStyleV09187(style) {
+    if (!style) return null;
+    var bKey = TF_TERRAIN_STYLE_BASE_KEYS_V09187.indexOf(style.baseKey) >= 0 ? style.baseKey : "grassy";
+    var isNone = bKey === "none";
+    return {
+        id: String(style.id || bKey),
+        name: String(style.name || (RIVER_BUILTIN_STYLE_DEFAULTS_V09163[bKey] ? RIVER_BUILTIN_STYLE_DEFAULTS_V09163[bKey].name : "Style")),
+        isBuiltIn: !!style.isBuiltIn,
+        baseKey: bKey,
+        copiedFromId: (!style.isBuiltIn && style.copiedFromId) ? String(style.copiedFromId) : null,
+        treeDensity: SCENERY_GROUP_DENSITIES_V09152.indexOf(style.treeDensity) >= 0 ? style.treeDensity : "medium",
+        shrubDensity: SCENERY_GROUP_DENSITIES_V09152.indexOf(style.shrubDensity) >= 0 ? style.shrubDensity : "medium",
+        trees: isNone ? [] : riverDeepCloneV09163(style.trees || []),
+        shrubs: isNone ? [] : riverDeepCloneV09163(style.shrubs || [])
+    };
+}
+function tfSanitizeTerrainStyleV09187(raw, fallbackBaseKey) {
+    var bKey = TF_TERRAIN_STYLE_BASE_KEYS_V09187.indexOf(raw && raw.baseKey) >= 0
+        ? raw.baseKey
+        : (TF_TERRAIN_STYLE_BASE_KEYS_V09187.indexOf(fallbackBaseKey) >= 0 ? fallbackBaseKey : "grassy");
+    var def = RIVER_BUILTIN_STYLE_DEFAULTS_V09163[bKey];
+    var isBuiltIn = !!(raw && raw.isBuiltIn && TF_TERRAIN_STYLE_BASE_KEYS_V09187.indexOf(raw.id) >= 0);
+    var id = isBuiltIn
+        ? raw.id
+        : ((raw && typeof raw.id === "string" && riverTrimNameV09163(raw.id))
+            ? riverTrimNameV09163(raw.id)
+            : ("tf_custom_" + (tfCustomStyleSeqV09187++)));
+    var name = isBuiltIn ? RIVER_BUILTIN_STYLE_DEFAULTS_V09163[id].name : riverTrimNameV09163(raw && raw.name);
+    if (!name) name = def.name + " Copy";
+    var copiedFromId = (!isBuiltIn && raw && typeof raw.copiedFromId === "string" && raw.copiedFromId) ? raw.copiedFromId : null;
+    var tDen = SCENERY_GROUP_DENSITIES_V09152.indexOf(raw && raw.treeDensity) >= 0 ? raw.treeDensity : def.treeDensity;
+    var sDen = SCENERY_GROUP_DENSITIES_V09152.indexOf(raw && raw.shrubDensity) >= 0 ? raw.shrubDensity : def.shrubDensity;
+    return {
+        id: id,
+        name: name,
+        isBuiltIn: isBuiltIn,
+        baseKey: isBuiltIn ? id : bKey,
+        copiedFromId: copiedFromId,
+        treeDensity: tDen,
+        shrubDensity: sDen,
+        trees: bKey === "none" ? [] : (Array.isArray(raw && raw.trees) ? sanitizeSelectedTreesV09141(raw.trees) : riverDeepCloneV09163(def.trees)),
+        shrubs: bKey === "none" ? [] : (Array.isArray(raw && raw.shrubs) ? sanitizeSelectedTreesV09141(raw.shrubs) : riverDeepCloneV09163(def.shrubs))
+    };
+}
+function tfFindTerrainStyleByIdV09187(styleId) {
+    for (var i = 0; i < tfTerrainStylesV09187.length; i++) {
+        if (tfTerrainStylesV09187[i].id === styleId) return tfTerrainStylesV09187[i];
+    }
+    return null;
+}
+function tfFindTerrainStyleByNameV09187(name, excludeId) {
+    var target = riverTrimNameV09163(name).toLowerCase();
+    if (!target) return null;
+    for (var i = 0; i < tfTerrainStylesV09187.length; i++) {
+        var st = tfTerrainStylesV09187[i];
+        if (excludeId && st.id === excludeId) continue;
+        if (riverTrimNameV09163(st.name).toLowerCase() === target) return st;
+    }
+    return null;
+}
+function tfGetSortedTerrainStylesV09187() {
+    return tfTerrainStylesV09187.slice().sort(function (a, b) {
+        var al = String(a.name || "").toLowerCase(), bl = String(b.name || "").toLowerCase();
+        if (al < bl) return -1;
+        if (al > bl) return 1;
+        return String(a.name || "") < String(b.name || "") ? -1 : 1;
+    });
+}
+function tfInitializeDefaultTerrainStylesV09187(seedFromRiverCatalog) {
+    tfTerrainStylesV09187 = [];
+    for (var i = 0; i < TF_TERRAIN_STYLE_BASE_KEYS_V09187.length; i++) {
+        var k = TF_TERRAIN_STYLE_BASE_KEYS_V09187[i];
+        var src = (seedFromRiverCatalog && typeof riverFindStyleByIdV09163 === "function")
+            ? (riverFindStyleByIdV09163(k) || RIVER_BUILTIN_STYLE_DEFAULTS_V09163[k])
+            : RIVER_BUILTIN_STYLE_DEFAULTS_V09163[k];
+        tfTerrainStylesV09187.push(tfCloneTerrainStyleV09187(src));
+    }
+}
+function tfSnapshotRiverGlobalsForTerrainEditV09187() {
+    return {
+        activeStyleId: activeStyleIdV09163,
+        landscapingWidth: landscapingWidth,
+        selectedBankType: selectedBankType,
+        landscapingOptions: riverDeepCloneV09163(landscapingOptions),
+        selectedGrassyTrees: riverDeepCloneV09163(selectedGrassyTrees),
+        selectedGrassyShrubs: riverDeepCloneV09163(selectedGrassyShrubs),
+        selectedForestTrees: riverDeepCloneV09163(selectedForestTrees),
+        selectedForestShrubs: riverDeepCloneV09163(selectedForestShrubs),
+        selectedRockyTrees: riverDeepCloneV09163(selectedRockyTrees),
+        selectedRockyShrubs: riverDeepCloneV09163(selectedRockyShrubs),
+        selectedTropicalTrees: riverDeepCloneV09163(selectedTropicalTrees),
+        selectedTropicalShrubs: riverDeepCloneV09163(selectedTropicalShrubs),
+        sceneryStyleDensities: riverDeepCloneV09163(sceneryStyleDensities)
+    };
+}
+function tfRestoreRiverGlobalsForTerrainEditV09187(snap) {
+    if (!snap) return;
+    activeStyleIdV09163 = snap.activeStyleId;
+    landscapingWidth = snap.landscapingWidth;
+    selectedBankType = snap.selectedBankType;
+    landscapingOptions = riverDeepCloneV09163(snap.landscapingOptions);
+    selectedGrassyTrees = riverDeepCloneV09163(snap.selectedGrassyTrees);
+    selectedGrassyShrubs = riverDeepCloneV09163(snap.selectedGrassyShrubs);
+    selectedForestTrees = riverDeepCloneV09163(snap.selectedForestTrees);
+    selectedForestShrubs = riverDeepCloneV09163(snap.selectedForestShrubs);
+    selectedRockyTrees = riverDeepCloneV09163(snap.selectedRockyTrees);
+    selectedRockyShrubs = riverDeepCloneV09163(snap.selectedRockyShrubs);
+    selectedTropicalTrees = riverDeepCloneV09163(snap.selectedTropicalTrees);
+    selectedTropicalShrubs = riverDeepCloneV09163(snap.selectedTropicalShrubs);
+    sceneryStyleDensities = riverDeepCloneV09163(snap.sceneryStyleDensities);
+}
+function tfApplyTerrainStyleToGlobalsV09187(tStyle) {
+    if (!tStyle) return;
+    var bKey = TF_TERRAIN_STYLE_BASE_KEYS_V09187.indexOf(tStyle.baseKey) >= 0 ? tStyle.baseKey : "grassy";
+    landscapingWidth = bKey === "none" ? 0 : 2;
+    selectedBankType = "gentle_slope";
+    landscapingOptions.lushVegetation = (bKey === "forest");
+    landscapingOptions.rockyShore = (bKey === "rocky");
+    landscapingOptions.pathwaysWalls = false;
+    landscapingOptions.sandyShore = (bKey === "tropical");
+    landscapingOptions.cliffs = false;
+    if (bKey === "none") return;
+    var treesCopy = riverDeepCloneV09163(tStyle.trees || []);
+    var shrubsCopy = riverDeepCloneV09163(tStyle.shrubs || []);
+    if (bKey === "forest") {
+        selectedForestTrees = treesCopy; selectedForestShrubs = shrubsCopy;
+        sceneryStyleDensities.forest = { trees: tStyle.treeDensity, shrubs: tStyle.shrubDensity };
+    } else if (bKey === "rocky") {
+        selectedRockyTrees = treesCopy; selectedRockyShrubs = shrubsCopy;
+        sceneryStyleDensities.rocky = { trees: tStyle.treeDensity, shrubs: tStyle.shrubDensity };
+    } else if (bKey === "tropical") {
+        selectedTropicalTrees = treesCopy; selectedTropicalShrubs = shrubsCopy;
+        sceneryStyleDensities.tropical = { trees: tStyle.treeDensity, shrubs: tStyle.shrubDensity };
+    } else {
+        selectedGrassyTrees = treesCopy; selectedGrassyShrubs = shrubsCopy;
+        sceneryStyleDensities.grassy = { trees: tStyle.treeDensity, shrubs: tStyle.shrubDensity };
+    }
+}
+function tfWriteGlobalsIntoTerrainStyleV09187(tStyle) {
+    if (!tStyle) return;
+    var bKey = tStyle.baseKey;
+    if (bKey === "none") {
+        tStyle.trees = [];
+        tStyle.shrubs = [];
+        return;
+    }
+    if (bKey === "forest") {
+        tStyle.trees = riverDeepCloneV09163(selectedForestTrees);
+        tStyle.shrubs = riverDeepCloneV09163(selectedForestShrubs);
+        tStyle.treeDensity = sceneryStyleDensities.forest.trees;
+        tStyle.shrubDensity = sceneryStyleDensities.forest.shrubs;
+    } else if (bKey === "rocky") {
+        tStyle.trees = riverDeepCloneV09163(selectedRockyTrees);
+        tStyle.shrubs = riverDeepCloneV09163(selectedRockyShrubs);
+        tStyle.treeDensity = sceneryStyleDensities.rocky.trees;
+        tStyle.shrubDensity = sceneryStyleDensities.rocky.shrubs;
+    } else if (bKey === "tropical") {
+        tStyle.trees = riverDeepCloneV09163(selectedTropicalTrees);
+        tStyle.shrubs = riverDeepCloneV09163(selectedTropicalShrubs);
+        tStyle.treeDensity = sceneryStyleDensities.tropical.trees;
+        tStyle.shrubDensity = sceneryStyleDensities.tropical.shrubs;
+    } else {
+        tStyle.trees = riverDeepCloneV09163(selectedGrassyTrees);
+        tStyle.shrubs = riverDeepCloneV09163(selectedGrassyShrubs);
+        tStyle.treeDensity = sceneryStyleDensities.grassy.trees;
+        tStyle.shrubDensity = sceneryStyleDensities.grassy.shrubs;
+    }
+}
+tfInitializeDefaultTerrainStylesV09187(false);
         loadUserSettings();
         if (typeof globalThis !== "undefined") {
             globalThis.__waterWizardTestBridge = {
@@ -23411,6 +27192,7 @@ registerPlugin({
                 riverNotifiedMissingStyleKeysV09163 = {};
                 if (riverStyleEditorOpenV09163) riverCloseStyleEditorV09163(false);
                 riverCancelSceneryOverwriteV09166(true);
+                if (typeof tfResetAllStateV09175 === "function") tfResetAllStateV09175(false);
                 riverCloseStyleInfoDialogV09163();
                 riverClearFencePreviewCacheV09128();
                 riverLastBuiltFixtureV09134 = null;

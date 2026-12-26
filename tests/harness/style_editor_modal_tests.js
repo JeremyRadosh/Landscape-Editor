@@ -242,7 +242,7 @@ function createHarness(opts) {
     // Mutate draft and switch to Info tab -> auto-closes modal & reverts draft
     win.findWidget('editStyleButton').onClick();
     h.ui.getWindow('rwb-style-editor').findWidget('landscapingWidthSpinner').onIncrement();
-    win.tabIndex = 1;
+    win.tabIndex = 2;
     assert.equal(h.ui.getWindow('rwb-style-editor'), null, 'Switching to Info tab must close Edit Style modal');
     win.tabIndex = 0;
     assert.equal(h.ctx.landscapingWidth, 2, 'Tab switch close must revert unsaved draft');
