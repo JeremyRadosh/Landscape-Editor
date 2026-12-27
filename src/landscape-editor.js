@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9200 (Add softened Terrain Edge width applied on Done).
+// Landscape Editor — experimental v0.9201 (Allow tight multi-drop waterfall Naturalize, prune detached drop islands, add tight-cliff Naturalize notice).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9200";
+var PLUGIN_VERSION = "0.9201";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -4794,6 +4794,38 @@ function waterfallClipStraightPlan(candidate,plan,preserveWidePools){
         plan.rows.forEach(function(r){if(r.type==='drop'&&r.stageIndex===0)r.tiles.forEach(function(t){appAfter[t.x+','+t.y]=true;});});
         pruneBasinGroup(plan.rows.filter(function(r){return r.type==='approach';}),appBefore,appAfter);
     }
+    // Prune detached drop-row islands (e.g. a 1x1 drop tile stranded behind a clipped dry cliff notch)
+    // before pruning pools/runouts so any downstream fragments fed only by the island are also cleaned up.
+    if(candidate&&candidate.geometry){
+        var dropStageCount=Math.max(1,plan.steps||1);
+        for(var dsi=0;dsi<dropStageCount;dsi++){
+            var dRows=plan.rows.filter(function(r){return r.type==='drop'&&r.stageIndex===dsi;});
+            if(!dRows.length)continue;
+            var dBefore={},dAfter={};
+            if(dsi===0){
+                if(hasApproach){
+                    plan.rows.forEach(function(r){if(r.type==='approach')r.tiles.forEach(function(t){dBefore[t.x+','+t.y]=true;});});
+                }else{
+                    dBefore=mouthWetMask(candidate.geometry.upperMouth);
+                }
+            }else{
+                var prevPoolRows=plan.rows.filter(function(r){return r.type==='pool'&&r.stageIndex===dsi-1;});
+                var prevSrc=prevPoolRows.length?prevPoolRows:plan.rows.filter(function(r){return r.type==='drop'&&r.stageIndex===dsi-1;});
+                prevSrc.forEach(function(r){r.tiles.forEach(function(t){dBefore[t.x+','+t.y]=true;});});
+            }
+            var nextPoolRows=plan.rows.filter(function(r){return r.type==='pool'&&r.stageIndex===dsi;});
+            if(nextPoolRows.length){
+                nextPoolRows.forEach(function(r){r.tiles.forEach(function(t){dAfter[t.x+','+t.y]=true;});});
+            }else if(dsi+1<dropStageCount){
+                plan.rows.forEach(function(r){if(r.type==='drop'&&r.stageIndex===dsi+1)r.tiles.forEach(function(t){dAfter[t.x+','+t.y]=true;});});
+            }else if(hasRunout){
+                plan.rows.forEach(function(r){if(r.type==='runout')r.tiles.forEach(function(t){dAfter[t.x+','+t.y]=true;});});
+            }else{
+                dAfter=mouthWetMask(candidate.geometry.lowerMouth);
+            }
+            pruneBasinGroup(dRows,dBefore,dAfter);
+        }
+    }
     Object.keys(poolIndices).forEach(function(k){
         var index=Number(k),poolRows=plan.rows.filter(function(r){return r.type==='pool'&&r.stageIndex===index;});
         var before={},after={};
@@ -7066,10 +7098,11 @@ function waterfallApplyNaturalizeV09136(candidate, plan, setting) {
                     var nx = spt.x + dirs[sd][0], ny = spt.y + dirs[sd][1], nid = key(nx, ny);
                     var nStage = testZone[nid];
                     if (nStage !== undefined) {
-                        if (st > 0 && nStage === st - 1) { fed = true; break; }
+                        if (Math.abs(nStage - st) > 1) return false;
+                        if (st > 0 && nStage === st - 1) { fed = true; }
                     } else if (st <= 1) {
                         var nsf = getSurface(nx, ny);
-                        if (nsf && nsf.waterHeight === stageWaterZ[0]) { fed = true; break; }
+                        if (nsf && nsf.waterHeight === stageWaterZ[0]) { fed = true; }
                     }
                 }
                 if (fed) {
@@ -7088,6 +7121,23 @@ function waterfallApplyNaturalizeV09136(candidate, plan, setting) {
                 }
             }
             if (queue.length !== stageKeys.length) return false;
+            // Ensure each interior stage (st >= 1) remains a single connected cascade (no split islands).
+            if (st >= 1 && stageKeys.length > 1) {
+                var compVis = {};
+                var compQ = [stageKeys[0]];
+                compVis[stageKeys[0]] = true;
+                for (var cqi = 0; cqi < compQ.length; cqi++) {
+                    var cpt = tileSet[compQ[cqi]];
+                    for (var cqd = 0; cqd < 4; cqd++) {
+                        var cnk = key(cpt.x + dirs[cqd][0], cpt.y + dirs[cqd][1]);
+                        if (stageMap[cnk] && !compVis[cnk]) {
+                            compVis[cnk] = true;
+                            compQ.push(cnk);
+                        }
+                    }
+                }
+                if (compQ.length !== stageKeys.length) return false;
+            }
         }
         return true;
     }
@@ -7107,10 +7157,10 @@ function waterfallApplyNaturalizeV09136(candidate, plan, setting) {
                     if (delta === 0) continue;
                     var pos = r0 + delta;
                     if (pos < 1 || pos > innerRows) continue;
-                    if (s < steps && pos > nextDropR - 2) continue;
+                    if (s < steps && pos > nextDropR - 1) continue;
                     if (prevPosByCol) {
                         var minPrev = -1;
-                        if (prevPosByCol[col] !== undefined) minPrev = Math.max(minPrev, prevPosByCol[col] + 2);
+                        if (prevPosByCol[col] !== undefined) minPrev = Math.max(minPrev, prevPosByCol[col] + 1);
                         if (prevPosByCol[col - 1] !== undefined) minPrev = Math.max(minPrev, prevPosByCol[col - 1] + 1);
                         if (prevPosByCol[col + 1] !== undefined) minPrev = Math.max(minPrev, prevPosByCol[col + 1] + 1);
                         if (minPrev >= 0 && pos < minPrev) continue;
@@ -8173,12 +8223,15 @@ function waterfallPreviewOpen(){
                         st.naturalizeMode=natModes[index];st.naturalizeCustom=true;waterfallPreviewOpen();
                     }
                 }},
-            {type:'checkbox',name:'waterfallChurnPopupOption',x:24,y:172,width:200,height:16,
+            {type:'checkbox',name:'waterfallChurnPopupOption',x:24,y:172,width:124,height:16,
                 text:'Waterfall churn',isChecked:effChurn,isDisabled:locked||terminal,
                 onChange:function(checked){
                     if(waterfallWizardStarting||waterfallWizardBusy||waterfallWizardBatchActive||terminal)return;
                     st.churnEnabled=!!checked;st.churnCustom=true;
                 }},
+            {type:'label',name:'waterfallNaturalizeNotice',x:152,y:173,width:220,height:14,
+                isVisible:!!((effNat==='low'||effNat==='high')&&p&&p.valid&&!p.naturalized),
+                text:'(Drop-off too tight to naturalize)'},
             // No diagnostics or status banners in the waterfall construction
             // popup. Planner information remains in the main Diagnostic Log.
             // Invalid layout simply disables Build. Real construction failures
