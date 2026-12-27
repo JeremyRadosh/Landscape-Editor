@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9199 (Rename plugin file to landscape-editor.js and update repository link).
+// Landscape Editor — experimental v0.9200 (Add softened Terrain Edge width applied on Done).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9199";
+var PLUGIN_VERSION = "0.9200";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -1080,6 +1080,7 @@ function buildUserSettingsPayload(){
         tfElevationBandsEnabled:!!tfElevationBandsEnabledV09185,
         tfBandsNaturalEdges:!!tfBandsNaturalEdgesV09185,
         tfZonesMasterEnabled:!!tfZonesMasterEnabledV09189,
+        tfEdgeWidth:typeof tfEdgeWidthV09200==="number"?tfEdgeWidthV09200:0,
         tfBandEnabled:[!!tfBandEnabledV09189[0],!!tfBandEnabledV09189[1],!!tfBandEnabledV09189[2],true],
         tfBandLevels:[tfBandLevelsV09185[0],tfBandLevelsV09185[1],tfBandLevelsV09185[2]],
         tfBandGroundIds:tfBandGroundIdsV09185.slice(),
@@ -1331,6 +1332,7 @@ function loadUserSettings(){
         if(typeof p.tfElevationBandsEnabled==="boolean")tfElevationBandsEnabledV09185=p.tfElevationBandsEnabled;
         if(typeof p.tfBandsNaturalEdges==="boolean")tfBandsNaturalEdgesV09185=p.tfBandsNaturalEdges;
         if(typeof p.tfZonesMasterEnabled==="boolean")tfZonesMasterEnabledV09189=p.tfZonesMasterEnabled;
+        if(typeof p.tfEdgeWidth==="number"&&TF_EDGE_WIDTHS_V09200.indexOf(p.tfEdgeWidth)>=0)tfEdgeWidthV09200=p.tfEdgeWidth;
         if(Array.isArray(p.tfBandEnabled)&&p.tfBandEnabled.length>=3){
             tfBandEnabledV09189=[!!p.tfBandEnabled[0],!!p.tfBandEnabled[1],!!p.tfBandEnabled[2],true];
         }
@@ -21595,7 +21597,7 @@ function applyRiverwalkLayoutV09139(win) {
     ];
     for (var i = 0; i < shifted.length; i++) {
         var w = win.findWidget(shifted[i][0]);
-        if (w) w.y = shifted[i][1];
+        if (w) w.y = shifted[i][1] + MAIN_TAB_HEADER_SHIFT_V09192;
     }
     win.height = MAIN_WINDOW_RIVER_HEIGHT;
 }
@@ -24134,6 +24136,8 @@ var tfWallStyleIdV09177 = "";
 var tfElevationBandsEnabledV09185 = true;
 var tfBandsNaturalEdgesV09185 = true;
 var tfZonesMasterEnabledV09189 = true;
+var TF_EDGE_WIDTHS_V09200 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 20];
+var tfEdgeWidthV09200 = 0;
 var tfBandEnabledV09189 = [true, true, true, true];
 var tfBandLevelsV09185 = [19, 13, 9];
 var tfBandGroundIdsV09185 = ["", "", "", ""];
@@ -25949,35 +25953,177 @@ function tfResolveTerrainStyleObjectsV09187(tStyle) {
     return { trees: resolvedTrees, shrubs: resolvedShrubs, missing: missing };
 }
 
+function tfEdgeHash01V09200(ix, iy) {
+    var h = (ix * 374761393 + iy * 668265263) ^ ((ix + 17) * 1442695041);
+    h = (h ^ (h >> 13)) * 1274126177;
+    h = h ^ (h >> 16);
+    return (h >>> 0) / 4294967295;
+}
+
+function tfEdgeValueNoiseV09200(x, y, scale) {
+    var sx = x / scale;
+    var sy = y / scale;
+    var x0 = Math.floor(sx);
+    var y0 = Math.floor(sy);
+    var fx = sx - x0;
+    var fy = sy - y0;
+    var ux = fx * fx * (3 - 2 * fx);
+    var uy = fy * fy * (3 - 2 * fy);
+    var n00 = tfEdgeHash01V09200(x0, y0);
+    var n10 = tfEdgeHash01V09200(x0 + 1, y0);
+    var n01 = tfEdgeHash01V09200(x0, y0 + 1);
+    var n11 = tfEdgeHash01V09200(x0 + 1, y0 + 1);
+    var nx0 = n00 + (n10 - n00) * ux;
+    var nx1 = n01 + (n11 - n01) * ux;
+    return nx0 + (nx1 - nx0) * uy;
+}
+
+function tfEdgeSmoothNoiseV09200(tx, ty) {
+    var coarse = tfEdgeValueNoiseV09200(tx, ty, 3.0);
+    var fine = tfEdgeValueNoiseV09200(tx + 31, ty - 19, 1.5);
+    return clamp(coarse * 0.75 + fine * 0.25, 0, 1);
+}
+
+/** Collect unprotected, dry, owned tiles in a softened outer ring up to edgeWidth tiles outside coreMap. */
+function tfCollectSoftenedEdgeTilesV09200(coreMap, coreList, edgeWidth, origMap) {
+    var w = Math.floor(Number(edgeWidth) || 0);
+    if (w <= 0 || !coreList || !coreList.length) return [];
+    var mapSize = (typeof map !== "undefined" && map && map.size) ? map.size : { x: 256, y: 256 };
+    var dirs4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    var bestDistSq = {};
+    var candByKey = {};
+    var candOrder = [];
+    var queue = [];
+    var qHead = 0;
+    var maxDistSq = w * w + 0.0001;
+    var i, di;
+
+    // Seed BFS from core boundary tiles (those adjacent to at least one non-core tile)
+    for (i = 0; i < coreList.length; i++) {
+        var ct = coreList[i];
+        var isBoundary = false;
+        for (di = 0; di < 4; di++) {
+            var bx = ct.x + dirs4[di][0];
+            var by = ct.y + dirs4[di][1];
+            if (!coreMap[bx + "," + by]) {
+                isBoundary = true;
+                break;
+            }
+        }
+        if (isBoundary) {
+            queue.push({ x: ct.x, y: ct.y, sx: ct.x, sy: ct.y });
+        }
+    }
+
+    while (qHead < queue.length) {
+        var cur = queue[qHead++];
+        for (di = 0; di < 4; di++) {
+            var nx = cur.x + dirs4[di][0];
+            var ny = cur.y + dirs4[di][1];
+            if (nx < 1 || ny < 1 || nx >= mapSize.x - 1 || ny >= mapSize.y - 1) continue;
+            var nk = nx + "," + ny;
+            if (coreMap[nk]) continue;
+            var dx = nx - cur.sx;
+            var dy = ny - cur.sy;
+            var dSq = dx * dx + dy * dy;
+            if (dSq > maxDistSq) continue;
+            if (bestDistSq[nk] !== undefined && bestDistSq[nk] <= dSq) continue;
+            bestDistSq[nk] = dSq;
+            if (!candByKey[nk]) {
+                candByKey[nk] = { x: nx, y: ny, key: nk, distSq: dSq };
+                candOrder.push(candByKey[nk]);
+            } else {
+                candByKey[nk].distSq = dSq;
+            }
+            queue.push({ x: nx, y: ny, sx: cur.sx, sy: cur.sy });
+        }
+    }
+
+    var out = [];
+    for (i = 0; i < candOrder.length; i++) {
+        var cand = candOrder[i];
+        var dist = Math.sqrt(cand.distSq);
+        var noise = tfEdgeSmoothNoiseV09200(cand.x, cand.y);
+        if (w === 1) {
+            if (dist > 1.05 || noise < 0.25) continue;
+        } else {
+            var softMaxR = w * (0.55 + 0.45 * noise);
+            if (dist > softMaxR) continue;
+        }
+        var snap = tfGetOrigTileSnapV09175(origMap, cand.x, cand.y);
+        if (!snap || snap.protectedTile || snap.waterHeight > 0) continue;
+        var sf = getSurface(cand.x, cand.y);
+        if (!sf || sf.waterHeight > 0 || !riverIsOwnedSurface(sf)) continue;
+        out.push(snap);
+    }
+    return out;
+}
+
 function tfApplyZoneSceneryV09187(onDone) {
     function finishEarly(statusMsg, resultObj) {
         if (statusMsg) tfStatusTextV09175 = statusMsg;
-        if (typeof onDone === "function") onDone(resultObj || { placed: 0, total: 0 });
+        if (typeof onDone === "function") onDone(resultObj || { placed: 0, total: 0, edgePainted: 0 });
         else refreshWindow();
     }
     if (tfWorkingBusyV09175 || tfSceneryConfirmBusyV09175 || !tfSelectedTileListV09175.length) {
-        finishEarly(null, { placed: 0, total: 0, skipped: true });
+        finishEarly(null, { placed: 0, total: 0, edgePainted: 0, skipped: true });
         return;
     }
     if (!tfZonesMasterEnabledV09189) {
-        finishEarly("Zones & Styles is Off (turn it on to place scenery).", { placed: 0, total: 0, disabled: true });
+        finishEarly("Zones & Styles is Off (turn it on to place scenery).", { placed: 0, total: 0, edgePainted: 0, disabled: true });
         return;
     }
     if (typeof network !== "undefined" && network && network.mode !== "none") {
         tfStatusTextV09175 = "Terraforming scenery requires single player mode.";
         riverNotifyErrorV09145(PLUGIN_NAME, tfStatusTextV09175);
-        finishEarly(tfStatusTextV09175, { placed: 0, total: 0, error: "multiplayer" });
+        finishEarly(tfStatusTextV09175, { placed: 0, total: 0, edgePainted: 0, error: "multiplayer" });
         return;
     }
     cancelDrawingTool();
 
     var origMap = {};
     var reg = tfCollectSmoothRegionV09186(origMap);
-    var regionList = reg.regionList || [];
-    if (!regionList.length) {
-        finishEarly("No sculpted or selected land tiles found.", { placed: 0, total: 0 });
+    var coreList = reg.regionList || [];
+    if (!coreList.length) {
+        finishEarly("No sculpted or selected land tiles found.", { placed: 0, total: 0, edgePainted: 0 });
         return;
     }
+
+    // Softened outer Edge ring (applied on Done only): paint ground/wall textures and include in scenery placement.
+    var edgeTiles = (tfEdgeWidthV09200 > 0)
+        ? tfCollectSoftenedEdgeTilesV09200(reg.regionMap, coreList, tfEdgeWidthV09200, origMap)
+        : [];
+    var edgeSurfacePlan = { changes: [], changeMap: {} };
+    if (edgeTiles.length > 0) {
+        var eStyleRes = tfResolveSelectedGroundStyleV09175();
+        var eWallRes = tfResolveSelectedWallStyleV09177();
+        var eSingleG = eStyleRes.active ? eStyleRes.active.index : -1;
+        var eSingleW = eWallRes.active ? eWallRes.active.index : -1;
+        var eResolvedBands = tfElevationBandsEnabledV09185 ? tfResolveAllBandsV09185() : null;
+        var edgeNeighborLookup = function (nx, ny) {
+            return tfGetOrigTileSnapV09175(origMap, nx, ny);
+        };
+        for (var ei0 = 0; ei0 < edgeTiles.length; ei0++) {
+            var eSnap = edgeTiles[ei0];
+            var eSf = getSurface(eSnap.x, eSnap.y);
+            if (!eSf) continue;
+            var ePaint = tfResolveTilePaintV09185(eSnap.x, eSnap.y, eSnap.baseHeight, eSnap.slope, eSingleG, eSingleW, eResolvedBands, edgeNeighborLookup);
+            var eNewStyle = ePaint.groundIndex >= 0 ? ePaint.groundIndex : eSnap.surfaceStyle;
+            var eNewEdge = ePaint.wallIndex >= 0 ? ePaint.wallIndex : eSnap.edgeStyle;
+            if (eNewStyle !== eSnap.surfaceStyle || eNewEdge !== eSnap.edgeStyle) {
+                tfApplySurfaceStateV09182(eSf, eSnap.baseHeight, eSnap.clearanceHeight, eSnap.slope, eNewStyle, eNewEdge);
+                var eCh = {
+                    x: eSnap.x, y: eSnap.y, key: eSnap.key, orig: eSnap,
+                    newBase: eSnap.baseHeight, newSlope: eSnap.slope,
+                    newStyle: eNewStyle, newEdge: eNewEdge, heightChanged: false
+                };
+                edgeSurfacePlan.changes.push(eCh);
+                edgeSurfacePlan.changeMap[eSnap.key] = eCh;
+            }
+        }
+    }
+    var edgePaintedCount = edgeSurfacePlan.changes.length;
+    var regionList = edgeTiles.length > 0 ? coreList.concat(edgeTiles) : coreList;
 
     var buckets = {};
     var bucketOrder = [];
@@ -26014,9 +26160,12 @@ function tfApplyZoneSceneryV09187(onDone) {
     }
 
     if (!bucketOrder.length || !eligibleCount) {
+        if (edgePaintedCount > 0) {
+            tfCommitUndoRecordV09175(edgeSurfacePlan, [], 0, []);
+        }
         finishEarly(skippedSteep > 0
             ? ("Skipped " + skippedSteep + " steep tile(s); no eligible scenery zone tiles.")
-            : null, { placed: 0, total: 0, skippedSteep: skippedSteep, empty: true });
+            : null, { placed: 0, total: 0, edgePainted: edgePaintedCount, skippedSteep: skippedSteep, empty: true });
         return;
     }
 
@@ -26045,15 +26194,21 @@ function tfApplyZoneSceneryV09187(onDone) {
     }
 
     if (!allJobs.length) {
+        if (edgePaintedCount > 0) {
+            tfCommitUndoRecordV09175(edgeSurfacePlan, [], 0, []);
+        }
         finishEarly(missingNames.length
             ? ('Style items not loaded in park (' + missingNames.join(", ") + ').')
             : ("No scenery fit across " + eligibleCount + " eligible tile(s)."),
-            { placed: 0, total: 0, eligible: eligibleCount });
+            { placed: 0, total: 0, edgePainted: edgePaintedCount, eligible: eligibleCount });
         return;
     }
     if (typeof context === "undefined" || !context ||
         typeof context.queryAction !== "function" || typeof context.executeAction !== "function") {
-        finishEarly(null, { placed: 0, total: 0 });
+        if (edgePaintedCount > 0) {
+            tfCommitUndoRecordV09175(edgeSurfacePlan, [], 0, []);
+        }
+        finishEarly(null, { placed: 0, total: 0, edgePainted: edgePaintedCount });
         return;
     }
 
@@ -26107,13 +26262,14 @@ function tfApplyZoneSceneryV09187(onDone) {
         });
     }, function (res) {
         tfWorkingBusyV09175 = false;
-        if (placedItems.length > 0) {
-            tfCommitUndoRecordV09175(null, [], 0, placedItems);
+        if (placedItems.length > 0 || edgePaintedCount > 0) {
+            tfCommitUndoRecordV09175(edgePaintedCount > 0 ? edgeSurfacePlan : null, [], 0, placedItems);
         }
         var extra = skippedSteep > 0 ? (" (" + skippedSteep + " steep skipped)") : (skippedOccupied > 0 ? (" (" + skippedOccupied + " occupied)") : "");
-        tfStatusTextV09175 = "Placed " + res.placed + "/" + res.total + " scenery item(s) across " + eligibleCount + " tile(s)." + extra;
-        log("TERRAFORMING SCENERY: placed=" + res.placed + "/" + res.total + ", eligible=" + eligibleCount + ", skippedSteep=" + skippedSteep + ", skippedOccupied=" + skippedOccupied + ".");
-        if (typeof onDone === "function") onDone({ placed: res.placed, total: res.total, eligible: eligibleCount, skippedSteep: skippedSteep });
+        var edgeNote = edgePaintedCount > 0 ? (", " + edgePaintedCount + " edge tile(s) painted") : "";
+        tfStatusTextV09175 = "Placed " + res.placed + "/" + res.total + " scenery item(s) across " + eligibleCount + " tile(s)" + edgeNote + "." + extra;
+        log("TERRAFORMING SCENERY: placed=" + res.placed + "/" + res.total + ", eligible=" + eligibleCount + ", edgePainted=" + edgePaintedCount + ", skippedSteep=" + skippedSteep + ", skippedOccupied=" + skippedOccupied + ".");
+        if (typeof onDone === "function") onDone({ placed: res.placed, total: res.total, edgePainted: edgePaintedCount, eligible: eligibleCount, skippedSteep: skippedSteep });
         else refreshWindow();
     });
 }
@@ -26242,6 +26398,8 @@ function tfUndoLastBuildV09175() {
         }
         if (restored === 0 && placedScenery.length > 0) {
             tfStatusTextV09175 = "Undid placed zone scenery (" + placedScenery.length + " item(s) removed).";
+        } else if (restored > 0 && placedScenery.length > 0) {
+            tfStatusTextV09175 = "Undid Done (" + placedScenery.length + " scenery removed, " + restored + " edge tile(s) restored).";
         } else {
             tfStatusTextV09175 = "Undid last elevation (" + restored + " tile(s) restored).";
         }
@@ -26290,9 +26448,13 @@ function tfDoneSculptV09177() {
     }
     if (tfZonesMasterEnabledV09189 && tfSelectedTileListV09175.length > 0) {
         tfApplyZoneSceneryV09187(function (res) {
+            var edgeCount = res && res.edgePainted ? res.edgePainted : 0;
+            var edgePart = edgeCount > 0 ? (", painted " + edgeCount + " edge tile(s)") : "";
             if (res && res.placed > 0) {
                 var extra = res.skippedSteep > 0 ? (" (" + res.skippedSteep + " steep skipped)") : "";
-                finalizeSelection("Done: placed " + res.placed + " scenery item(s)." + extra + " Select land or click Undo.");
+                finalizeSelection("Done: placed " + res.placed + " scenery item(s)" + edgePart + "." + extra + " Select land or click Undo.");
+            } else if (edgeCount > 0) {
+                finalizeSelection("Done: painted " + edgeCount + " edge tile(s). Select land or click Undo.");
             } else {
                 finalizeSelection((res && res.skippedSteep > 0 && !res.error)
                     ? ("Done (skipped " + res.skippedSteep + " steep tile(s)).")
@@ -26777,6 +26939,13 @@ function tfRefreshWindowWidgetsV09175(win, modalLocked) {
         masterChk.isChecked = masterOn;
         masterChk.isDisabled = modalLocked || tfWorkingBusyV09175;
     }
+    var edgeLbl = win.findWidget("tfEdgeWidthLabel");
+    if (edgeLbl) edgeLbl.isDisabled = modalLocked || tfWorkingBusyV09175 || !masterOn;
+    var edgeSpn = win.findWidget("tfEdgeWidthSpinner");
+    if (edgeSpn) {
+        edgeSpn.text = String(tfEdgeWidthV09200);
+        edgeSpn.isDisabled = modalLocked || tfWorkingBusyV09175 || !masterOn;
+    }
     var zonesBtn = win.findWidget("tfOpenZonesButton");
     if (zonesBtn) zonesBtn.isDisabled = modalLocked || tfWorkingBusyV09175 || !masterOn;
 
@@ -27058,18 +27227,43 @@ function buildTerraformTabWidgetsV09175() {
         },
         { type: "label", name: "tfSlopeHintLabel", x: 16, y: 197, width: 308, height: 14, text: tfGetSlopeHintV09175(tfSlopeRatioV09175, tfBaseSlopeRatioV09179, tfSlopeCurveV09181) },
 
-        // Zones & Styles master switch + popup button (outside report box)
+        // Zones & Styles master switch + Configure button + Edge spinner (outside report box)
         {
-            type: "checkbox", name: "tfZonesMasterCheckbox", x: 10, y: 224, width: 178, height: 15,
+            type: "checkbox", name: "tfZonesMasterCheckbox", x: 10, y: 224, width: 104, height: 15,
             text: "Zones & Styles", isChecked: masterOn, isDisabled: modalLocked || tfWorkingBusyV09175,
             tooltip: "Turn off to keep existing tile colors as-is and skip all scenery placement",
             onChange: tfToggleZonesMasterV09189
         },
         {
-            type: "button", name: "tfOpenZonesButton", x: 194, y: 221, width: 138, height: 22,
-            text: "Zones & Styles...", isDisabled: modalLocked || tfWorkingBusyV09175 || !masterOn,
+            type: "button", name: "tfOpenZonesButton", x: 118, y: 221, width: 92, height: 22,
+            text: "Configure...", isDisabled: modalLocked || tfWorkingBusyV09175 || !masterOn,
             tooltip: "Configure elevation paint bands, ground/wall textures, and per-zone scenery styles",
             onClick: tfOpenZonesWindowV09187
+        },
+        {
+            type: "label", name: "tfEdgeWidthLabel", x: 222, y: 224, width: 32, height: 14,
+            text: "Edge:", isDisabled: modalLocked || tfWorkingBusyV09175 || !masterOn
+        },
+        {
+            type: "spinner", name: "tfEdgeWidthSpinner", x: 256, y: 222, width: 76, height: 15,
+            text: String(tfEdgeWidthV09200), isDisabled: modalLocked || tfWorkingBusyV09175 || !masterOn,
+            tooltip: "Softened border width (0 to 20 tiles) outside affected terrain applied on Done",
+            onDecrement: function () {
+                var idx = TF_EDGE_WIDTHS_V09200.indexOf(tfEdgeWidthV09200);
+                if (idx > 0) {
+                    tfEdgeWidthV09200 = TF_EDGE_WIDTHS_V09200[idx - 1];
+                    maybeAutoSaveUserSettings();
+                    refreshWindow();
+                }
+            },
+            onIncrement: function () {
+                var idx = TF_EDGE_WIDTHS_V09200.indexOf(tfEdgeWidthV09200);
+                if (idx >= 0 && idx < TF_EDGE_WIDTHS_V09200.length - 1) {
+                    tfEdgeWidthV09200 = TF_EDGE_WIDTHS_V09200[idx + 1];
+                    maybeAutoSaveUserSettings();
+                    refreshWindow();
+                }
+            }
         },
 
         // Dedicated Report Box: ONLY Zone & Style summary
