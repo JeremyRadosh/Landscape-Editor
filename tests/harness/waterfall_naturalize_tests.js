@@ -338,6 +338,13 @@ function buildRiverWithHill(W, H, hillFn, opts) {
     const pTight = JSON.parse(JSON.stringify(hTight.ctx.waterfallWizardPlan()));
     assert.equal(pTight.valid, true, '1-row tight hill must never be blocked by High naturalize');
     assert.equal(!!pTight.naturalized, false, '1-row tight hill gracefully stays straight');
+    const tightNotice = hTight.getWfWin().widgets.find(w => w.name === 'waterfallNaturalizeNotice');
+    assert(tightNotice && tightNotice.isVisible === true, 'Tight 1-row hill with High naturalize shows notice in popup');
+    hTight.ctx.setWaterfallNaturalizeMode('off');
+    hTight.ctx.waterfallWizardSelections[0].naturalizeMode = 'off';
+    hTight.ctx.waterfallPreviewOpen();
+    const offNotice = hTight.getWfWin().widgets.find(w => w.name === 'waterfallNaturalizeNotice');
+    assert(offNotice && offNotice.isVisible === false, 'Notice hidden when Naturalize is Off');
 
     const hNarrow1 = buildRiverWithHill(55, 40, (x) => {
         if (x <= 24) return { b: 20, s: 0 };
@@ -584,4 +591,42 @@ for (const natMode of ['off', 'low']) {
         'Disable Clearance Checks off must show popup alert');
 }
 
-console.log('PASS: Waterfall Settings Naturalize (Off/Low/High), multi-step independence, 2-tile bank containment, 90-degree side walls, dead-end overhang trimming, diagonal waterfall preservation, elevated-cliff guard, widening pool connectivity, tight-hill fallback, per-waterfall independence, popup alerts, and persistence verified');
+// 11. TC21 & TC22 regressions (v0.9201):
+//     - TC21: Tight 5-row hillside with 3 drops (1-tile intermediate pools) MUST naturalize on High instead of staying straight.
+//     - TC22: Detached 1-tile drop island separated by a dry cliff notch must be pruned so no isolated waterfall cube survives.
+{
+    // TC21: 5-row slope, 10 base units high (5 water levels), 3 drops -> rows 1..5 packed as Drop1, Pool1, Drop2, Pool2, Drop3.
+    const tc21Hill = makeGentleHill(10, 5, 2);
+    const hTc21 = buildRiverWithHill(55, 42, tc21Hill, { width: 4, naturalize: 'high' });
+    hTc21.ctx.waterfallWizardSelections[0].steps = 3;
+    hTc21.ctx.waterfallWizardSelections[0].naturalizeSeed = 424242;
+    hTc21.ctx.waterfallPreviewOpen();
+    const pTc21 = JSON.parse(JSON.stringify(hTc21.ctx.waterfallWizardPlan()));
+    assert.equal(pTc21.valid, true, 'TC21 tight 3-drop waterfall must be valid');
+    assert.equal(pTc21.steps, 3, 'TC21 must keep 3 drops');
+    assert.equal(pTc21.naturalized, true, 'TC21 tight 5-row 3-drop waterfall MUST naturalize on High');
+    assert(pTc21.naturalizeMovedCols >= 1, 'TC21 must adjust at least 1 column across its drops');
+    const tc21Notice = hTc21.getWfWin().widgets.find(w => w.name === 'waterfallNaturalizeNotice');
+    assert(tc21Notice && tc21Notice.isVisible === false, 'Notice hidden once tight 3-drop waterfall naturalizes');
+    hTc21.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(hTc21.ctx.waterfallWizardSelections))[0].state, 'built', 'TC21 naturalized 3-drop waterfall builds cleanly');
+
+    // TC22: Drop row split by a 1-tile dry notch in the authorized corridor must prune the stranded 1-tile drop island.
+    const hTc22 = buildRiverWithHill(55, 42, makeGentleHill(8, 4, 2), { width: 5, naturalize: 'high' });
+    const cand22 = hTc22.ctx.riverWaterfallCandidates[0];
+    const basePlan22 = JSON.parse(JSON.stringify(hTc22.ctx.waterfallWizardPlan()));
+    assert(basePlan22.valid && basePlan22.dropTiles.length >= 5, 'TC22 setup valid');
+    // Carve a 1-tile dry notch inside the water corridor one column from the edge to split the drop row
+    const ys22 = [...new Set(basePlan22.dropTiles.map(t => t.y))].sort((a, b) => a - b);
+    const notchY = ys22[ys22.length - 2];
+    const islandY = ys22[ys22.length - 1];
+    for (let x = cand22.geometry.upperMouth.long; x <= cand22.geometry.lowerMouth.long; x++) {
+        delete hTc22.ctx.waterfallWaterCorridor[x + ',' + notchY];
+    }
+    const pTc22 = JSON.parse(JSON.stringify(hTc22.ctx.waterfallWizardPlan()));
+    assert.equal(pTc22.valid, true, 'TC22 notched waterfall remains valid after pruning detached island');
+    assert(!pTc22.allTiles.some(t => t.y === islandY),
+        'Stranded 1-tile drop island at y=' + islandY + ' behind dry notch y=' + notchY + ' must be pruned');
+}
+
+console.log('PASS: Waterfall Settings Naturalize (Off/Low/High), multi-step independence, 2-tile bank containment, 90-degree side walls, dead-end overhang trimming, diagonal waterfall preservation, elevated-cliff guard, widening pool connectivity, tight-hill fallback, TC21 tight 3-drop naturalize, TC22 detached drop-island pruning, per-waterfall independence, popup alerts, and persistence verified');
