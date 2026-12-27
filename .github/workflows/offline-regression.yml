@@ -55,6 +55,8 @@ jobs:
         run: node tests/harness/tc20_runout_and_mouth_join_tests.js src/water-wizard.js
       - name: Terraforming tab prototype brush, 1:1-5:1 slopes, paint, obstacles & undo regression (v0.9175)
         run: node tests/harness/terraforming_tab_tests.js src/water-wizard.js
+      - name: Scenery Painting tab & unified Styles tab regression (v0.9191)
+        run: node tests/harness/scenery_painting_tab_tests.js src/water-wizard.js
       - name: OpenRCT2-native tabbed UI, waterfall colour picker, and auto-save regression
         run: node tests/harness/native_ui_redesign_tests.js src/water-wizard.js
       - name: Modal Edit Style popup, Save As custom styles, legacy migration, and cross-park notice regression

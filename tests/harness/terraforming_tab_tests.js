@@ -1,11 +1,10 @@
-// Offline regression tests for the v0.9186 Terraforming tab prototype:
-// - Three-tab window geometry (Water | Terraforming shovel | Info), dynamic Option B height (432 single / 524 bands), zero overlap
+// Offline regression tests for the v0.9191 Terraforming tab:
+// - Five-tab window geometry (Water | Terraforming shovel | Scenery Painting | Styles | Info), dynamic Option B height (473 bands / 431 single / 417 off), zero overlap
 // - Selection groupbox, XxY paintbrush selection, Erase, Undo, Clear (1..64)
 // - Peak & Base Slope +/- spinners (1:1..50:1) + Curve preset dropdown (Very Steep..Wide Base)
-// - Inline Option B Color by Elevation (Top/High/Mid/Base thresholds, Natural edges, live on-the-fly recoloring)
+// - Choice A Zones & Styles popup (On/Off Zones + Levels + Natural Style selector; Ground & Wall come from each Style in the Styles tab)
 // - Mountain Smooth button (selection + entire hillside, protected obstacle anchor, clearance sync & Undo)
-// - Visual Ground (terrain_surface) and Wall (terrain_edge) swatch pickers
-// - Done button clearing highlight while preserving Undo; Auto-save settings persistence
+// - Done button placing zone scenery + clearing highlight while preserving Undo; Auto-save settings persistence
 // - Rounded Top vs Flat Top (both raising mound and lowering bowl)
 // - ClearanceHeight sync, hover non-thrashing, history cap, local ring containment, cliff-safe lower, obstacles & undo
 'use strict';
@@ -239,13 +238,17 @@ function createHarness(opts) {
     };
 }
 
-// 1. Tab registration, boxed ALL CAPS Zone summary (457 bands / 415 single / 401 off), Title Case Zones popup, trash-can icons, auto-save, zero overlap
+// 1. Tab registration, boxed ALL CAPS Zone summary (473 bands / 431 single / 417 off), Choice A Zones popup, auto-save, zero overlap
 {
     const h = createHarness();
-    assert.equal(h.win.tabs.length, 3);
+    assert.equal(h.win.tabs.length, 5);
     assert.equal(h.win.tabs[1].image, 'map_gen_land');
+    assert.equal(h.win.tabs[2].image, 'scenery_trees');
+    assert.equal(h.win.tabs[3].image, 'paintbrush');
     h.win.tabIndex = 1;
-    assert.equal(h.win.height, 457, 'Bands mode Terraforming tab height must be 457');
+    assert.equal(h.win.title, 'Landscape Editor - Terrain');
+    assert.equal(h.win.findWidget('terraformTabTitleLabel').text, 'Terrain');
+    assert.equal(h.win.height, 473, 'Bands mode Terraforming tab height must be 473');
     function assertVisibleLayoutClean(label, winRef, minY) {
         const visible = winRef.widgets.filter(w => w.isVisible !== false);
         const nonGroups = visible.filter(w => w.type !== 'groupbox');
@@ -271,13 +274,13 @@ function createHarness(opts) {
     assert.equal(h.win.findWidget('tfMainZoneRowName_0').text, 'Top:');
     assert.equal(h.win.findWidget('tfMainZoneRowLvl_0').text, '>19');
     assert.equal(h.win.findWidget('tfMainZoneRowTex_0').text, 'Snow / Rock');
-    assert.equal(h.win.findWidget('tfMainZoneRowStyle_0').text, '-none-');
+    assert.equal(h.win.findWidget('tfMainZoneRowStyle_0').text, 'Snowy Peak');
     assert.equal(h.win.findWidget('tfMainZoneRowTex_1').text, 'Rock / Rock');
     assert.equal(h.win.findWidget('tfMainZoneRowStyle_1').text, 'Rocky Shore');
-    assert.equal(h.win.findWidget('tfMainZoneRowTex_2').text, 'Grass Clumps / Dirt');
+    assert.equal(h.win.findWidget('tfMainZoneRowTex_2').text, 'Grass Clumps / Keep');
     assert.equal(h.win.findWidget('tfMainZoneRowStyle_2').text, 'Forest');
     assert.equal(h.win.findWidget('tfMainZoneRowLvl_3').text, '<=9');
-    assert.equal(h.win.findWidget('tfMainZoneRowTex_3').text, 'Grass / Dirt');
+    assert.equal(h.win.findWidget('tfMainZoneRowTex_3').text, 'Keep / Keep');
     assert.equal(h.win.findWidget('tfMainZoneRowStyle_3').text, 'Grassy');
     const groups = h.win.widgets.filter(w => w.type === 'groupbox').map(g => g.text);
     assert.deepEqual(groups, ['Selection', 'Grading', 'Zones: 4 Active (Natural)', 'Sculpt Terrain']);
@@ -302,46 +305,36 @@ function createHarness(opts) {
     assert(h.win.findWidget('autoSaveSettingsCheckbox'), 'Auto-save settings checkbox expected on Terraforming tab');
     assert(h.win.findWidget('saveUserSettingsButton'), 'Save Now button expected on Terraforming tab');
 
-    // Open Zones & Terrain Styles modal popup -> Title Case headers, Teal [9,9,9], locks Main window, trash-can icon, zero overlap
+    // Open Zones & Styles modal popup -> Choice A (no Ground/Wall swatches or Edit/Delete inside Zones), Teal [9,9,9], zero overlap
     h.win.findWidget('tfOpenZonesButton').onClick();
     const zWin = h.windows.get('rwb-tf-zones-appearance');
-    assert(zWin, 'Zones & Terrain Styles modal window must open');
+    assert(zWin, 'Zones & Styles modal window must open');
     assert.deepEqual(Array.from(zWin.colours), [9, 9, 9], 'Zones popup must use Teal [9,9,9]');
     assert.equal(zWin.findWidget('tfBandsZoneHeader').text, 'Zone', 'Popup headers must be Title Case (not ALL CAPS)');
     assert.equal(zWin.findWidget('tfBandsAboveHeader').text, 'Above Lvl');
-    assert.equal(zWin.findWidget('tfBandsStyleHeader').text, 'Scenery Style');
-    assert.equal(zWin.findWidget('tfZoneBandStyleDel_0').image, 'demolish', 'Delete custom style button must use trash-can image');
-    assert.equal(zWin.findWidget('tfZoneSingleStyleDel').image, 'demolish', 'Single mode delete button must use trash-can image');
+    assert.equal(zWin.findWidget('tfBandsStyleHeader').text, 'Style (Styles tab)');
+    assert.equal(zWin.findWidget('tfZoneBandGroundBtn_0'), null, 'Choice A omits per-zone Ground swatches from Zones popup');
+    assert.equal(zWin.findWidget('tfZoneBandStyleEdit_0'), null, 'Edit Style removed from Zones popup (lives in Styles tab)');
+    assert.equal(zWin.findWidget('tfZoneBandStyleDel_0'), null, 'Delete Style removed from Zones popup (lives in Styles tab)');
     assert.equal(h.win.findWidget('tfOpenZonesButton').isDisabled, true, 'Main tab locks while Zones popup is open');
     assert.equal(zWin.findWidget('tfZonesBandsCheckbox').isChecked, true);
     assert.equal(zWin.findWidget('tfZonesNaturalEdgesCheckbox').isChecked, true);
     assertVisibleLayoutClean('ZonesBands', zWin, 18);
 
-    // Toggle off Color by Elevation -> both Zones popup (206) and Main tab (415) switch cleanly with zero overlap
+    // Toggle off Color by Elevation -> both Zones popup (140) and Main tab (431) switch cleanly with zero overlap
     zWin.findWidget('tfZonesBandsCheckbox').onChange(false);
-    assert.equal(zWin.height, 206, 'Zones popup single-texture mode height must be 206');
-    assert.equal(h.win.height, 415, 'Main tab single-texture mode height must be 415');
+    assert.equal(zWin.height, 140, 'Zones popup single-style Choice A height must be 140');
+    assert.equal(h.win.height, 431, 'Main tab single-style mode height must be 431');
     assertVisibleLayoutClean('MainTFSingle', h.win, 43);
     assertVisibleLayoutClean('ZonesSingle', zWin, 18);
 
-    // Visual pickers inside Zones popup list loaded Ground and Wall textures & lock Zones popup cleanly
-    zWin.findWidget('tfZoneSingleGroundBtn').onClick();
-    const gPicker = h.windows.get('rwb-visual-object-picker');
-    assert(gPicker && gPicker.title === 'Ground Texture');
-    assert.equal(zWin.findWidget('tfZonesCloseBtn').isDisabled, true, 'Zones popup locks while Visual Picker open');
-    gPicker.findWidget('visualPickerItem_3').onClick();
-    assert.equal(zWin.findWidget('tfZoneSingleGroundName').text, 'Snow');
-    assert.equal(zWin.findWidget('tfZoneSingleGroundBtn').image, 30003);
-    assert.equal(zWin.findWidget('tfZonesCloseBtn').isDisabled, false, 'Zones popup unlocks after Visual Picker closes');
+    // Single style dropdown changes summary line cleanly (Ground & Wall read from chosen Natural Style)
+    const rockySingleIdx = Array.from(zWin.findWidget('tfZoneSingleStyleDrop').items).indexOf('Rocky Shore');
+    zWin.findWidget('tfZoneSingleStyleDrop').onChange(rockySingleIdx);
+    assert(h.win.findWidget('tfMainSingleTexLabel').text.includes('Rock'));
+    assert(h.win.findWidget('tfMainSingleStyleLabel').text.includes('Rocky Shore'));
 
-    zWin.findWidget('tfZoneSingleWallBtn').onClick();
-    const wPicker = h.windows.get('rwb-visual-object-picker');
-    assert(wPicker && wPicker.title === 'Cliff / Wall Texture');
-    wPicker.findWidget('visualPickerItem_2').onClick();
-    assert.equal(zWin.findWidget('tfZoneSingleWallName').text, 'Brick');
-    assert.equal(zWin.findWidget('tfZoneSingleWallBtn').image, 40002);
-
-    // Auto-save settings persists Terraforming options (including Zones & Terrain Styles) and reloads cleanly
+    // Auto-save settings persists Terraforming options (including Zones & Styles) and reloads cleanly
     zWin.findWidget('tfZonesBandsCheckbox').onChange(true);
     zWin.findWidget('tfZoneBandLevelSpn_0').onIncrement(); // 20
     zWin.findWidget('tfZonesCloseBtn').onClick();
@@ -360,19 +353,17 @@ function createHarness(opts) {
     assert.equal(savedPayload.tfBaseSlopeRatio, 2);
     assert.equal(savedPayload.tfSlopeCurve, 'very_steep');
     assert.equal(savedPayload.tfTopShape, 'flat');
-    assert.equal(savedPayload.tfGroundStyleId, 'rct2.terrain_surface.snow');
-    assert.equal(savedPayload.tfWallStyleId, 'rct1.terrain_edge.brick');
+    assert.equal(savedPayload.tfSingleStyleId, 'rocky');
     assert.equal(savedPayload.tfElevationBandsEnabled, true);
     assert.deepEqual(Array.from(savedPayload.tfBandLevels), [20, 13, 9]);
-    assert.deepEqual(Array.from(savedPayload.tfBandStyleIds), ['none', 'rocky', 'forest', 'grassy']);
+    assert.deepEqual(Array.from(savedPayload.tfBandStyleIds), ['snowy', 'rocky', 'forest', 'grassy']);
 
     // Reset globals and reload from saved settings
     h.ctx.tfBrushWidthV09175 = 1;
     h.ctx.tfSlopeRatioV09175 = 1;
     h.ctx.tfBaseSlopeRatioV09179 = 1;
     h.ctx.tfSlopeCurveV09181 = 'linear';
-    h.ctx.tfGroundStyleIdV09175 = '';
-    h.ctx.tfWallStyleIdV09177 = '';
+    h.ctx.tfSingleStyleIdV09187 = 'grassy';
     h.ctx.tfElevationBandsEnabledV09185 = false;
     h.ctx.tfBandLevelsV09185 = [19, 13, 9];
     h.ctx.tfBandStyleIdsV09187 = ['grassy', 'grassy', 'grassy', 'grassy'];
@@ -381,11 +372,10 @@ function createHarness(opts) {
     assert.equal(h.ctx.tfSlopeRatioV09175, 15);
     assert.equal(h.ctx.tfBaseSlopeRatioV09179, 2);
     assert.equal(h.ctx.tfSlopeCurveV09181, 'very_steep');
-    assert.equal(h.ctx.tfGroundStyleIdV09175, 'rct2.terrain_surface.snow');
-    assert.equal(h.ctx.tfWallStyleIdV09177, 'rct1.terrain_edge.brick');
+    assert.equal(h.ctx.tfSingleStyleIdV09187, 'rocky');
     assert.equal(h.ctx.tfElevationBandsEnabledV09185, true);
     assert.equal(h.ctx.tfBandLevelsV09185[0], 20);
-    assert.deepEqual(Array.from(h.ctx.tfBandStyleIdsV09187), ['none', 'rocky', 'forest', 'grassy']);
+    assert.deepEqual(Array.from(h.ctx.tfBandStyleIdsV09187), ['snowy', 'rocky', 'forest', 'grassy']);
 }
 
 // 2. XxY paintbrush selection (1..64 bounds), Erase, Undo, and Clear
@@ -432,15 +422,20 @@ function createHarness(opts) {
 // 3. Exact 3x3 +5 Rounded Top at straight 5:1->5:1 matches dome + cliff + 1-tile skirt + Ground/Wall paint + Done clears highlight
 {
     const h = createHarness();
+    // Set Snowy Peak Wall = Brick(2) in Styles tab, then switch Terraforming Zones to Single Snowy Peak
+    h.win.tabIndex = 3;
+    const snowyIdx3 = Array.from(h.win.findWidget('stylesTabStyleDropdown').items).indexOf('Snowy Peak');
+    h.win.findWidget('stylesTabStyleDropdown').onChange(snowyIdx3);
+    h.win.findWidget('stylesTabWallButton').onClick();
+    h.windows.get('rwb-visual-object-picker').findWidget('visualPickerItem_2').onClick();
+    h.win.findWidget('stylesTabSaveButton').onClick();
+
     h.win.tabIndex = 1;
     h.win.findWidget('tfOpenZonesButton').onClick();
     const z3Win = h.windows.get('rwb-tf-zones-appearance');
-    z3Win.findWidget('tfZonesBandsCheckbox').onChange(false); // Single-texture mode for Test 3
-    // Pick Snow ground color and Brick wall color via visual pickers
-    z3Win.findWidget('tfZoneSingleGroundBtn').onClick();
-    h.windows.get('rwb-visual-object-picker').findWidget('visualPickerItem_3').onClick();
-    z3Win.findWidget('tfZoneSingleWallBtn').onClick();
-    h.windows.get('rwb-visual-object-picker').findWidget('visualPickerItem_2').onClick();
+    z3Win.findWidget('tfZonesBandsCheckbox').onChange(false); // Single-style mode for Test 3
+    const snowySingleIdx = Array.from(z3Win.findWidget('tfZoneSingleStyleDrop').items).indexOf('Snowy Peak');
+    z3Win.findWidget('tfZoneSingleStyleDrop').onChange(snowySingleIdx);
     z3Win.findWidget('tfZonesCloseBtn').onClick();
     for (let k = 0; k < 4; k++) {
         h.win.findWidget('tfPeakSlopeSpinner').onIncrement();
@@ -907,17 +902,22 @@ function createHarness(opts) {
 // 11. Elevation Terrain Bands + Auto Lower-Band Cliff Walls: Zones popup edits repaint active mountain live, Done locks, Undo restores
 {
     const h = createHarness({ mapSize: { x: 40, y: 40 } });
+    // Configure Snowy Peak wall = Brick(2) in unified Styles tab so Choice A Zones inherits Snow + Brick
+    h.win.tabIndex = 3;
+    const snowyStIdx = Array.from(h.win.findWidget('stylesTabStyleDropdown').items).indexOf('Snowy Peak');
+    h.win.findWidget('stylesTabStyleDropdown').onChange(snowyStIdx);
+    h.win.findWidget('stylesTabWallButton').onClick();
+    h.windows.get('rwb-visual-object-picker').findWidget('visualPickerItem_2').onClick(); // Brick
+    h.win.findWidget('stylesTabSaveButton').onClick();
+
+    // Open Zones popup and disable Natural edges
     h.win.tabIndex = 1;
     h.win.findWidget('tfPeakSlopeSpinner').onIncrement();
     h.win.findWidget('tfPeakSlopeSpinner').onIncrement(); // 3:1
     h.win.findWidget('tfTopShapeDropdown').onChange(1); // Flat Top
-
-    // Open Zones popup and configure Top Wall = Brick(2), High Wall = Rock(0), Natural edges OFF
     h.win.findWidget('tfOpenZonesButton').onClick();
     let zWin = h.windows.get('rwb-tf-zones-appearance');
     zWin.findWidget('tfZonesNaturalEdgesCheckbox').onChange(false);
-    zWin.findWidget('tfZoneBandWallBtn_0').onClick();
-    h.windows.get('rwb-visual-object-picker').findWidget('visualPickerItem_2').onClick(); // Brick for Top Wall
     zWin.findWidget('tfZonesCloseBtn').onClick();
 
     // Paint 5x5 plateau at (18..22, 18..22) and raise +16 levels (ground Lvl 7 -> summit Lvl 23, baseHeight 46)
@@ -937,8 +937,7 @@ function createHarness(opts) {
     elev.onUp({ isDown: false, screenCoords: { x: 200, y: 140 } });
 
     assert.equal(h.surf(20, 20).surfaceStyle, 3, 'Interior summit Lvl 23 (>19) gets Snow ground');
-    assert.equal(h.surf(20, 20).edgeStyle, 2, 'Interior summit keeps Top wall Brick(2)');
-    // Outer plateau rim tile (18, 20) is Lvl 23 (Snow ground) bordering Ring 1 (High, Lvl 20? Wait - at 3:1 Ring 1 drops 3 levels = Lvl 20 -> Ring 2 drops into High!):
+    assert.equal(h.surf(20, 20).edgeStyle, 2, 'Interior summit keeps Snowy Peak wall Brick(2)');
     // Any Top tile whose height <= 20 OR cardinally adjacent to a High tile must receive High Wall (Rock=0) automatically!
     let foundRimLowerWall = false;
     for (let y = 14; y <= 26; y++) {
@@ -965,10 +964,10 @@ function createHarness(opts) {
     for (let i = 0; i < 5; i++) zWin.findWidget('tfZoneBandLevelSpn_0').onIncrement(); // 24
     assert.equal(h.surf(20, 20).surfaceStyle, 4, 'Raising Top threshold above summit repaints summit live to Rock');
 
-    // Change High Ground swatch live from Rock(4) to Sand(1) -> summit repaints live to Sand(1)
-    zWin.findWidget('tfZoneBandGroundBtn_1').onClick();
-    h.windows.get('rwb-visual-object-picker').findWidget('visualPickerItem_2').onClick();
-    assert.equal(h.surf(20, 20).surfaceStyle, 1, 'Changing Band Ground swatch in Zones popup repaints active mountain live');
+    // Switch High zone Style live from Rocky Shore(4) to Tropical Beach (Sand=1) -> summit repaints live to Sand(1)
+    const tbIdx = Array.from(zWin.findWidget('tfZoneBandStyleDrop_1').items).indexOf('Tropical Beach');
+    zWin.findWidget('tfZoneBandStyleDrop_1').onChange(tbIdx);
+    assert.equal(h.surf(20, 20).surfaceStyle, 1, 'Changing Band Style in Zones popup repaints active mountain live to Sand');
     zWin.findWidget('tfZonesCloseBtn').onClick();
 
     // Clicking Done locks the finished mountain so subsequent threshold changes do NOT touch it
@@ -986,53 +985,56 @@ function createHarness(opts) {
     assert.equal(h.surf(20, 20).surfaceStyle, 0);
 }
 
-// 13. Separate Terrain Styles catalog (no riverwalk/river-only props) & isolated Terrain Style Editor
+// 13. Unified Natural/Boardwalk catalog: Natural styles power Terraforming (without riverwalk), Styles tab Save As / Delete & Water isolation
 {
     const h = createHarness();
-    // River tab starts with activeStyleId 'grassy' and riverStyles containing riverwalk
     const riverNames = Array.from(h.ctx.riverStylesV09163).map(s => s.id);
-    assert(riverNames.includes('riverwalk'), 'River styles include riverwalk');
+    assert(riverNames.includes('riverwalk'), 'Water catalog includes riverwalk');
     const tfStyles = Array.from(h.ctx.tfTerrainStylesV09187);
-    assert.deepEqual(tfStyles.map(s => s.id), ['none', 'grassy', 'forest', 'rocky', 'tropical'],
-        'Terrain styles copy base styles excluding riverwalk');
+    assert.deepEqual(tfStyles.map(s => s.id), ['none', 'forest', 'grassy', 'rocky', 'snowy', 'tropical'],
+        'Terrain zone list includes all Natural styles excluding riverwalk');
     for (const ts of tfStyles) {
-        assert.equal('edgeWidth' in ts, false, 'Terrain style excludes river edgeWidth');
-        assert.equal('canalWallEdgeId' in ts, false, 'Terrain style excludes canalWallEdgeId');
-        assert.equal('pathSurfaceId' in ts, false, 'Terrain style excludes pathSurfaceId');
+        assert.equal('edgeWidth' in ts, false, 'Terrain view excludes river edgeWidth');
+        assert.equal('canalWallEdgeId' in ts, false, 'Terrain view excludes canalWallEdgeId');
+        assert.equal('pathSurfaceId' in ts, false, 'Terrain view excludes pathSurfaceId');
     }
 
-    h.win.tabIndex = 1;
-    h.win.findWidget('tfOpenZonesButton').onClick();
-    const zWin = h.windows.get('rwb-tf-zones-appearance');
-    // Edit Mid band's Forest style -> Save As custom "Alpine Woods"
+    // Create custom Natural style "Alpine Woods" in unified Styles tab -> available in Terraforming Zones without changing Water activeStyle
     const origRiverWidth = h.ctx.landscapingWidth;
     const origRiverActiveId = h.ctx.activeStyleIdV09163;
-    zWin.findWidget('tfZoneBandStyleEdit_2').onClick();
-    const edWin = h.windows.get('rwb-style-editor');
-    assert(edWin && edWin.title === 'Edit Terrain Style - Forest');
-    assert.equal(edWin.findWidget('landscapingWidthSpinner'), null, 'Edge spinner hidden in Terrain Style Editor');
-    edWin.findWidget('sceneryTreeDensityDropdown').onChange(0); // low
-    edWin.findWidget('styleEditorSaveAsButton').onClick();
+    h.win.tabIndex = 3; // Styles tab
+    const forestStIdx = Array.from(h.win.findWidget('stylesTabStyleDropdown').items).indexOf('Forest');
+    h.win.findWidget('stylesTabStyleDropdown').onChange(forestStIdx);
+    h.win.findWidget('sceneryTreeDensityDropdown').onChange(0); // low
+    h.win.findWidget('stylesTabSaveAsButton').onClick();
     const saveAs = h.windows.get('rwb-style-save-as');
     saveAs.findWidget('saveAsNameBox').onChange('Alpine Woods');
     saveAs.findWidget('saveAsConfirmButton').onClick();
 
-    // Custom terrain style saved & assigned to Mid band; River catalog & globals stay 100% untouched
     const customTf = h.ctx.tfTerrainStylesV09187.find(s => s.name === 'Alpine Woods');
     assert(customTf && customTf.treeDensity === 'low' && !customTf.isBuiltIn);
-    assert.equal(h.ctx.tfBandStyleIdsV09187[2], customTf.id, 'Mid band switched to newly Save As custom terrain style');
-    assert.equal(h.ctx.riverStylesV09163.some(s => s.name === 'Alpine Woods'), false, 'River style catalog untouched');
-    assert.equal(h.ctx.landscapingWidth, origRiverWidth, 'River Edge width untouched');
-    assert.equal(h.ctx.activeStyleIdV09163, origRiverActiveId, 'River activeStyleId untouched');
+    assert.equal(h.ctx.landscapingWidth, origRiverWidth, 'Water Edge width untouched when saving style in Styles tab');
+    assert.equal(h.ctx.activeStyleIdV09163, origRiverActiveId, 'Water activeStyleId untouched');
 
-    // Delete custom terrain style via Confirm dialog falls back to Forest cleanly
-    zWin.findWidget('tfZoneBandStyleDel_2').onClick();
-    const conf = h.windows.get('rwb-confirm-dialog');
-    assert(conf, 'Delete custom terrain style opens confirm dialog');
-    conf.findWidget('confirmYesButton').onClick();
-    assert.equal(h.ctx.tfTerrainStylesV09187.some(s => s.id === customTf.id), false, 'Custom terrain style deleted');
-    assert.equal(h.ctx.tfBandStyleIdsV09187[2], 'forest', 'Band falls back to copiedFrom parent Forest');
+    // Assign "Alpine Woods" to Mid band in Terraforming Zones, then delete it from Styles tab -> Mid band falls back to Forest!
+    h.win.tabIndex = 1;
+    h.win.findWidget('tfOpenZonesButton').onClick();
+    const zWin = h.windows.get('rwb-tf-zones-appearance');
+    const alpineZoneIdx = Array.from(zWin.findWidget('tfZoneBandStyleDrop_2').items).indexOf('Alpine Woods');
+    assert(alpineZoneIdx >= 0, 'Custom Natural style appears in Terraforming Zones');
+    zWin.findWidget('tfZoneBandStyleDrop_2').onChange(alpineZoneIdx);
+    assert.equal(h.ctx.tfBandStyleIdsV09187[2], customTf.id);
     zWin.findWidget('tfZonesCloseBtn').onClick();
+
+    h.win.tabIndex = 3;
+    const alpineStylesIdx = Array.from(h.win.findWidget('stylesTabStyleDropdown').items).indexOf('Alpine Woods');
+    h.win.findWidget('stylesTabStyleDropdown').onChange(alpineStylesIdx);
+    h.win.findWidget('stylesTabDeleteButton').onClick();
+    const conf = h.windows.get('rwb-confirm-dialog');
+    assert(conf, 'Delete custom style in Styles tab opens confirm dialog');
+    conf.findWidget('confirmYesButton').onClick();
+    assert.equal(h.ctx.tfTerrainStylesV09187.some(s => s.id === customTf.id), false, 'Custom style deleted');
+    assert.equal(h.ctx.tfBandStyleIdsV09187[2], 'forest', 'Mid zone falls back cleanly to Forest baseKey');
 }
 
 // 14. Apply Scenery places zone trees/shrubs only on safe slopes (skips steep &16 cliffs) and Undo removes all placed scenery cleanly
@@ -1152,15 +1154,19 @@ function createHarness(opts) {
     assert.deepEqual(h.corners(20, 20), [38, 38, 38, 38], 'Undo restores pre-Smooth mountain');
     assert.equal(h.surf(22, 20).baseHeight, beforeCliff22);
 
-    // After Done + re-selecting summit only, Smooth still detects and smooths the surrounding hillside
+    // Option A (v0.9193): After Done, re-selecting ONLY summit must NOT spill Smooth onto unselected hillside tiles
     h.win.findWidget('tfDoneButton').onClick();
     h.win.findWidget('tfSelectLandButton').onClick();
     const sel2 = h.getTool();
     sel2.onDown({ isDown: true, mapCoords: { x: 20 * 32, y: 20 * 32 } });
     sel2.onUp({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    const postDone22H = h.surf(22, 20).baseHeight;
+    const postDone22Slope = h.surf(22, 20).slope;
     h.win.findWidget('tfSmoothButton').onClick();
-    assert(h.surf(22, 20).baseHeight >= beforeCliff22 && h.surf(20, 20).baseHeight < 38,
-        'Smooth after Done expands automatically across hillside slopes');
+    assert.equal(h.surf(22, 20).baseHeight, postDone22H,
+        'Smooth after Done must NOT spill onto unselected adjacent hillside tile (baseHeight)');
+    assert.equal(h.surf(22, 20).slope, postDone22Slope,
+        'Smooth after Done must NOT spill onto unselected adjacent hillside tile (slope)');
 }
 
 // 15. Main-page Zones & Styles On/Off switch: Off leaves tile colors as-is, skips scenery, disables popup/scenery buttons, and toggles cleanly live
@@ -1178,7 +1184,7 @@ function createHarness(opts) {
     sel.onUp({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
 
     h.win.findWidget('tfZonesMasterCheckbox').onChange(false);
-    assert.equal(h.win.height, 401, 'Off state compacts window height cleanly to 401');
+    assert.equal(h.win.height, 417, 'Off state compacts window height cleanly to 417');
     assert.equal(h.win.findWidget('tfZoneSummaryGroupBox').text, 'Zone & Style Summary (Off)');
     assert.equal(h.win.findWidget('tfMainZonesOffLabel').isVisible, true);
     assert.equal(h.win.findWidget('tfOpenZonesButton').isDisabled, true, 'Zones & Styles button disabled when Off');
@@ -1197,7 +1203,7 @@ function createHarness(opts) {
 
     // Turn Zones & Styles back ON before Done -> active mountain repaints live; turn OFF again -> restores original colors!
     h.win.findWidget('tfZonesMasterCheckbox').onChange(true);
-    assert.equal(h.win.height, 457);
+    assert.equal(h.win.height, 473);
     assert.equal(h.surf(20, 20).surfaceStyle, 4, 'Re-enabling Zones & Styles repaints Lvl 19 summit live to Rock(4)');
     h.win.findWidget('tfZonesMasterCheckbox').onChange(false);
     assert.equal(h.surf(20, 20).surfaceStyle, 1, 'Turning Off restores pre-sculpt ground texture as-is');
@@ -1219,11 +1225,11 @@ function createHarness(opts) {
     // Disable High (1): Top (>19), [High hidden], Mid (>9), Base (<=9)
     zWin.findWidget('tfZoneBandEnabledChk_1').onChange(false);
     assert.equal(zWin.findWidget('tfZoneBandLevelSpn_1').isDisabled, true, 'Hidden zone controls disable inside popup');
-    assert.equal(h.win.height, 443, '3 active zones compact main tab height cleanly to 443');
+    assert.equal(h.win.height, 459, '3 active zones compact main tab height cleanly to 459');
     assert.equal(h.win.findWidget('tfZoneSummaryGroupBox').text, 'Zones: 3 Active (Crisp)');
     assert.equal(h.win.findWidget('tfMainZoneRowName_1').isVisible, false, 'Hidden High row is omitted from summary box');
-    assert.equal(h.win.findWidget('tfMainZoneRowName_2').y, 294, 'Mid row compacts upward cleanly');
-    assert.equal(h.win.findWidget('tfMainZoneRowName_3').y, 308, 'Base row compacts upward cleanly');
+    assert.equal(h.win.findWidget('tfMainZoneRowName_2').y, 310, 'Mid row compacts upward cleanly');
+    assert.equal(h.win.findWidget('tfMainZoneRowName_3').y, 324, 'Base row compacts upward cleanly');
     zWin.findWidget('tfZonesCloseBtn').onClick();
 
     // Paint 3x3 at (20,20) and raise +10 -> summit is Lvl 17 (between 9 and 19 -> falls under Mid Grass Clumps(5), not hidden High!)
@@ -1239,10 +1245,10 @@ function createHarness(opts) {
     elev.onUp({ isDown: false, screenCoords: { x: 200, y: 200 } });
     assert.equal(h.surf(20, 20).surfaceStyle, 5, 'Lvl 17 hands off to next lower active zone Mid (Grass Clumps = 5)');
 
-    // Also hide Mid (2): Base cutoff label updates to <=19 (Top's threshold) and height compacts to 429 (2 active zones)
+    // Also hide Mid (2): Base cutoff label updates to <=19 (Top's threshold) and height compacts to 445 (2 active zones)
     h.win.findWidget('tfOpenZonesButton').onClick();
     zWin.findWidget('tfZoneBandEnabledChk_2').onChange(false);
-    assert.equal(h.win.height, 429, '2 active zones compact main tab height cleanly to 429');
+    assert.equal(h.win.height, 445, '2 active zones compact main tab height cleanly to 445');
     assert.equal(h.win.findWidget('tfMainZoneRowLvl_3').text, '<=19', 'Base cutoff updates to lowest active upper threshold');
     assert.equal(h.surf(20, 20).surfaceStyle, 0, 'Hiding Mid too hands Lvl 17 off live to Base (Grass = 0)');
     zWin.findWidget('tfZonesCloseBtn').onClick();
@@ -1281,4 +1287,123 @@ function createHarness(opts) {
     }
 }
 
-console.log('PASS: Terraforming tab (v0.9190) Done scenery placement, divot flattening, Title Case popup, and zone controls verified');
+// 18. Regression (v0.9193): Done scenery must NOT spill onto adjacent pre-existing sloped plateaus touched by mountain skirt
+{
+    const h = createHarness({ mapSize: { x: 48, y: 48 } });
+    h.win.tabIndex = 1;
+    // Pre-existing raised square plateau at x=10..15, y=14..21 (untouched by mountain sculpt)
+    for (let py = 14; py <= 21; py++) {
+        for (let px = 10; px <= 15; px++) {
+            h.surf(px, py).baseHeight = 16;
+            h.surf(px, py).clearanceHeight = 16;
+            h.surf(px, py).slope = 0;
+        }
+    }
+    // Sloped border ring around pre-existing plateau (x=9, x=16, y=13, y=22)
+    for (let py = 14; py <= 21; py++) {
+        h.surf(9, py).slope = 6;
+        h.surf(16, py).slope = 9;
+    }
+    for (let px = 10; px <= 15; px++) {
+        h.surf(px, 13).slope = 12;
+        h.surf(px, 22).slope = 3;
+    }
+
+    // Ensure Mid/Base use Forest so any flooded neighbor slope at baseHeight 14 would receive trees under old code
+    h.win.findWidget('tfOpenZonesButton').onClick();
+    const zWin = h.windows.get('rwb-tf-zones-appearance');
+    const forestIdx = Array.from(zWin.findWidget('tfZoneBandStyleDrop_2').items).indexOf('Forest');
+    zWin.findWidget('tfZoneBandStyleDrop_2').onChange(forestIdx);
+    const forestBaseIdx = Array.from(zWin.findWidget('tfZoneBandStyleDrop_3').items).indexOf('Forest');
+    zWin.findWidget('tfZoneBandStyleDrop_3').onChange(forestBaseIdx);
+    zWin.findWidget('tfZonesCloseBtn').onClick();
+
+    // Select ridge at x=22..24, y=15..20 and elevate +5 levels (skirt stops at x=17, touching neighbor slope at x=16)
+    h.win.findWidget('tfSelectLandButton').onClick();
+    const sel = h.getTool();
+    sel.onDown({ isDown: true, mapCoords: { x: 23 * 32, y: 16 * 32 } });
+    sel.onMove({ isDown: true, mapCoords: { x: 23 * 32, y: 19 * 32 } });
+    sel.onUp({ isDown: false, mapCoords: { x: 23 * 32, y: 19 * 32 } });
+
+    h.win.findWidget('tfChangeElevationButton').onClick();
+    const elev = h.getTool();
+    elev.onDown({ isDown: true, screenCoords: { x: 200, y: 300 } });
+    elev.onMove({ isDown: true, screenCoords: { x: 200, y: 250 } }); // +5 levels
+    elev.onUp({ isDown: false, screenCoords: { x: 200, y: 250 } });
+
+    const modifiedSet = new Set();
+    for (const s of (h.ctx.tfLiveSculptUndoRefV09185 ? h.ctx.tfLiveSculptUndoRefV09185.surfaces : [])) {
+        modifiedSet.add(s.x + ',' + s.y);
+    }
+    assert.equal(modifiedSet.has('15,15'), false, 'Untouched pre-existing plateau interior stays unmodified');
+    assert.equal(modifiedSet.has('9,15'), false, 'Untouched pre-existing far sloped rim stays unmodified');
+
+    // Smooth BEFORE Done must ALSO stay strictly on the active mountain, leaving untouched neighbor bare & un-smoothed!
+    const preSmoothNeighbor = h.surf(15, 13).slope;
+    const preSmoothWestRim = h.surf(9, 15).slope;
+    h.win.findWidget('tfSmoothButton').onClick();
+    assert.equal(h.surf(15, 13).slope, preSmoothNeighbor,
+        'Smooth must NOT alter untouched neighboring plateau north slope');
+    assert.equal(h.surf(9, 15).slope, preSmoothWestRim,
+        'Smooth must NOT alter untouched neighboring plateau west slope');
+
+    h.win.findWidget('tfDoneButton').onClick();
+    assert(h.placedActions.length > 0, 'Mountain ridge receives scenery on Done');
+    for (const act of h.placedActions) {
+        const tx = Math.floor(act.x / 32), ty = Math.floor(act.y / 32);
+        const key = tx + ',' + ty;
+        assert(modifiedSet.has(key) || (tx >= 22 && tx <= 24 && ty >= 15 && ty <= 20),
+            'Done scenery must stay strictly on sculpted/selected mountain, not spill onto untouched neighbor at ' + key);
+        assert(!(tx <= 15 && ty >= 13 && ty <= 22),
+            'Pre-existing neighboring plateau/sloped rim at ' + key + ' must remain bare');
+    }
+}
+
+// 19. Regression (v0.9194): Overlapping corner of a pre-existing mound flattens smoothly into mountain summit instead of sticking up above it
+{
+    const h = createHarness({ mapSize: { x: 48, y: 48 } });
+    h.win.tabIndex = 1;
+    h.win.findWidget('tfZonesMasterCheckbox').onChange(false);
+    for (let i = 0; i < 5; i++) h.win.findWidget('tfPeakSlopeSpinner').onIncrement(); // 6:1 Peak
+    h.win.findWidget('tfCurveDropdown').onChange(1); // Steep
+
+    // Pre-existing +1 mound at x=12..18, y=14..21 (baseHeight=16) overlapping left side of mountain selection
+    for (let py = 14; py <= 21; py++) {
+        for (let px = 12; px <= 18; px++) {
+            h.surf(px, py).baseHeight = 16;
+            h.surf(px, py).clearanceHeight = 16;
+        }
+    }
+
+    // Select 6x6 mountain footprint x=17..22, y=16..21 (overlaps mound edge x=17..18 + flat grass x=19..22) and raise +20 levels
+    for (let k = 0; k < 3; k++) h.win.findWidget('tfWidthSpinner').onIncrement();
+    for (let k = 0; k < 4; k++) h.win.findWidget('tfLengthSpinner').onIncrement(); // 5x6
+    h.win.findWidget('tfSelectLandButton').onClick();
+    const sel = h.getTool();
+    sel.onDown({ isDown: true, mapCoords: { x: 19 * 32, y: 18 * 32 } });
+    sel.onMove({ isDown: true, mapCoords: { x: 20 * 32, y: 18 * 32 } });
+    sel.onUp({ isDown: false, mapCoords: { x: 20 * 32, y: 18 * 32 } });
+
+    h.win.findWidget('tfChangeElevationButton').onClick();
+    const elev = h.getTool();
+    elev.onDown({ isDown: true, screenCoords: { x: 200, y: 300 } });
+    elev.onMove({ isDown: true, screenCoords: { x: 200, y: 100 } }); // +20 levels -> 14 + 40 = 54
+    elev.onUp({ isDown: false, screenCoords: { x: 200, y: 100 } });
+
+    // Every tile inside the selection must cap cleanly at the uniform summit target (<= 54), never 56!
+    let maxSummit = 0;
+    for (let ty = 16; ty <= 21; ty++) {
+        for (let tx = 17; tx <= 22; tx++) {
+            const c = h.corners(tx, ty);
+            const tileMax = Math.max(c[0], c[1], c[2], c[3]);
+            if (tileMax > maxSummit) maxSummit = tileMax;
+            assert(tileMax <= 54, 'Overlapped mound corner at ' + tx + ',' + ty + ' must flatten into summit (got ' + tileMax + ', expected <= 54)');
+        }
+    }
+    assert.equal(maxSummit, 54, 'Summit peak matches dominant base (14) + 20 levels = 54 cleanly');
+    // Interior summit tiles over both old mound (18,18) and old grass (20,18) must match at 54
+    assert.deepEqual(h.corners(18, 18), [54, 54, 54, 54], 'Overlapped mound interior vertex matches flat 54 summit');
+    assert.deepEqual(h.corners(20, 18), [54, 54, 54, 54], 'Grass interior vertex matches flat 54 summit');
+}
+
+console.log('PASS: Terraforming tab (v0.9194) Smooth/Done scope, overlapped mound flattening, divots, and zone controls verified');
