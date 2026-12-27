@@ -139,7 +139,7 @@ var MAIN_TAB_HEADER_SHIFT_V09192 = 16;
 var MAIN_WINDOW_RIVER_HEIGHT = 472 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_TERRAFORM_HEIGHT_V09175 = 457 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_TERRAFORM_SINGLE_HEIGHT_V09185 = 415 + MAIN_TAB_HEADER_SHIFT_V09192;
-var MAIN_WINDOW_SCENERY_HEIGHT_V09191 = 382 + MAIN_TAB_HEADER_SHIFT_V09192;
+var MAIN_WINDOW_SCENERY_HEIGHT_V09191 = 360 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_STYLES_NATURAL_HEIGHT_V09191 = 498 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_STYLES_BOARDWALK_HEIGHT_V09191 = 422 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_RIVERWALK_EXTRA_HEIGHT = 0;
@@ -27173,21 +27173,6 @@ function spGetActiveStyleV09191() {
     return list.length ? list[0] : riverFindStyleByIdV09163("grassy");
 }
 
-function spFormatStyleSummaryV09191(style) {
-    if (!style) return "Ground: Keep | Wall: Keep | Trees: 0 | Shrubs: 0";
-    var spec = tfGetStyleSurfaceSpecV09191(style);
-    var gName = spec.groundActive ? spec.groundActive.label : "Keep";
-    var wName = spec.wallActive ? spec.wallActive.label : "Keep";
-    if (gName === "-Keep Current-") gName = "Keep";
-    if (wName === "-Keep Current-") wName = "Keep";
-    var tCount = (style.trees || []).length;
-    var sCount = (style.shrubs || []).length;
-    var prefix = spPaintSurfaceEnabledV09191
-        ? ("Ground: " + tfShortLabelV09185(gName, 11) + " | Wall: " + tfShortLabelV09185(wName, 9))
-        : "Ground/Wall: As-is";
-    return prefix + " | T:" + tCount + " S:" + sCount;
-}
-
 function spRebuildSelectedTileListV09191() {
     var keys = Object.keys(spSelectedTileMapV09191);
     var list = [];
@@ -27813,8 +27798,6 @@ function spRefreshWindowWidgetsV09191(win, modalLocked) {
         stDrop.selectedIndex = styleIdx;
         stDrop.isDisabled = busy;
     }
-    var prevLbl = win.findWidget("spStylePreviewLabel");
-    if (prevLbl) prevLbl.text = spFormatStyleSummaryV09191(actStyle);
     var paintSurfChk = win.findWidget("spPaintSurfaceCheckbox");
     if (paintSurfChk) {
         paintSurfChk.isChecked = !spPaintSurfaceEnabledV09191;
@@ -27903,7 +27886,7 @@ function buildSceneryPaintTabWidgetsV09191() {
         },
 
         // Group 2: Scenery Style & Options
-        { type: "groupbox", x: 8, y: 141, width: 324, height: 112, text: "Scenery Style & Options" },
+        { type: "groupbox", x: 8, y: 141, width: 324, height: 90, text: "Scenery Style & Options" },
         { type: "label", x: 16, y: 160, width: 42, height: 14, text: "Style:" },
         {
             type: "dropdown", name: "spStyleDropdown", x: 60, y: 158, width: 262, height: 15,
@@ -27920,11 +27903,7 @@ function buildSceneryPaintTabWidgetsV09191() {
             }
         },
         {
-            type: "label", name: "spStylePreviewLabel", x: 16, y: 181, width: 306, height: 14,
-            text: spFormatStyleSummaryV09191(actStyle)
-        },
-        {
-            type: "checkbox", name: "spPaintSurfaceCheckbox", x: 16, y: 204, width: 306, height: 15,
+            type: "checkbox", name: "spPaintSurfaceCheckbox", x: 16, y: 182, width: 306, height: 15,
             text: "Scenery only (leave terrain as-is)",
             isChecked: !spPaintSurfaceEnabledV09191, isDisabled: busy,
             tooltip: "Check to place scenery only without changing existing ground or wall textures",
@@ -27935,7 +27914,7 @@ function buildSceneryPaintTabWidgetsV09191() {
             }
         },
         {
-            type: "checkbox", name: "spSkipSteepCheckbox", x: 16, y: 226, width: 306, height: 15,
+            type: "checkbox", name: "spSkipSteepCheckbox", x: 16, y: 204, width: 306, height: 15,
             text: "Skip steep cliff slopes",
             isChecked: !!spSkipSteepV09191, isDisabled: busy,
             tooltip: "Skip placing trees and shrubs on double-height cliff tiles",
@@ -27947,36 +27926,36 @@ function buildSceneryPaintTabWidgetsV09191() {
         },
 
         // Group 3: Paint Scenery
-        { type: "groupbox", x: 8, y: 259, width: 324, height: 82, text: "Paint Scenery" },
+        { type: "groupbox", x: 8, y: 237, width: 324, height: 82, text: "Paint Scenery" },
         {
-            type: "button", name: "spApplyButton", x: 16, y: 277, width: 96, height: 24,
+            type: "button", name: "spApplyButton", x: 16, y: 255, width: 96, height: 24,
             text: "Apply", isDisabled: busy || !hasSel,
             tooltip: "Apply selected style to highlighted tiles (keeps selection until Done)",
             onClick: spApplySceneryV09191
         },
         {
-            type: "button", name: "spDoneButton", x: 120, y: 277, width: 96, height: 24,
+            type: "button", name: "spDoneButton", x: 120, y: 255, width: 96, height: 24,
             text: "Done", isDisabled: busy || !hasSel,
             tooltip: "Finish painting and clear selection highlight",
             onClick: spDonePaintV09191
         },
         {
-            type: "button", name: "spUndoBuildButton", x: 224, y: 277, width: 96, height: 24,
+            type: "button", name: "spUndoBuildButton", x: 224, y: 255, width: 96, height: 24,
             text: "Undo", isDisabled: busy || !spUndoStackV09191.length,
             tooltip: "Revert the last Scenery Painting pass",
             onClick: spUndoLastBuildV09191
         },
-        { type: "label", name: "spStatusLabel", x: 16, y: 311, width: 308, height: 22, text: spStatusTextV09191 },
+        { type: "label", name: "spStatusLabel", x: 16, y: 289, width: 308, height: 22, text: spStatusTextV09191 },
 
         // Bottom settings persistence row (Scenery Painting tab)
         {
-            type: "checkbox", name: "spAutoSaveCheckbox", x: 10, y: 355, width: 200, height: 15,
+            type: "checkbox", name: "spAutoSaveCheckbox", x: 10, y: 333, width: 200, height: 15,
             text: "Auto-save settings", isChecked: autoSaveSettings, isDisabled: modalLocked,
             tooltip: "Automatically remember your options whenever you change them",
             onChange: function (checked) { setAutoSaveSettings(checked); }
         },
         {
-            type: "button", name: "spSaveNowButton", x: 246, y: 352, width: 86, height: 20,
+            type: "button", name: "spSaveNowButton", x: 246, y: 330, width: 86, height: 20,
             text: "Save Now",
             isDisabled: modalLocked || autoSaveSettings || generationInProgress || waterfallBuildBusy || waterfallWizardBusy,
             tooltip: "Save current options as your default settings",

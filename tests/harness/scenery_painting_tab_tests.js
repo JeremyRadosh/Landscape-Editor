@@ -256,13 +256,14 @@ function createHarness(opts) {
     };
 }
 
-// 1. Scenery Painting tab layout, 382px height, zero overlap, filtered Natural styles, & XxY selection/erase/undo/clear
+// 1. Scenery Painting tab layout, 376px height, zero overlap, filtered Natural styles, & XxY selection/erase/undo/clear
 {
     const h = createHarness();
     assert.equal(h.win.tabs.length, 5);
     assert.equal(h.win.tabs[2].image, 'scenery_trees');
     h.win.tabIndex = 2;
-    assert.equal(h.win.height, 398, 'Scenery Painting tab must measure 398px');
+    assert.equal(h.win.height, 376, 'Scenery Painting tab must measure 376px');
+    assert.equal(h.win.findWidget('spStylePreviewLabel'), null, 'Summary label removed from Scenery tab');
     assert.equal(h.win.title, 'Landscape Editor - Scenery');
     assert.equal(h.win.findWidget('sceneryTabTitleLabel').text, 'Scenery');
 
