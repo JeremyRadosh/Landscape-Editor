@@ -1,30 +1,30 @@
 # Regression Testing and Acceptance Requirements
 
-This document defines **how Water Wizard behavior is validated**. It does not record current test status, test runs, or open defects. Those belong in GitHub Issues, CI results, and test reports.
+This document defines **how Landscape Editor behavior is validated**. It does not record current test status, test runs, or open defects. Those belong in GitHub Issues, CI results, and test reports.
 
 ## 1. Testing Principles
 
 ### TEST-01 — Reproducibility
 
-- **TEST-01.01** — Water Wizard's testing tools must support reproducible construction scenarios by preserving the test park, selected construction areas, relevant construction settings, waterfall configurations, and expected results.
+- **TEST-01.01** — Landscape Editor's testing tools must support reproducible construction scenarios by preserving the test park, selected construction areas, relevant construction settings, waterfall configurations, and expected results.
 - **TEST-01.02** — Testing tools must allow users to save and reload named test cases, including river selections and individual waterfall step counts and pool-width settings.
 - **TEST-01.03** — Loaded test-case settings must remain adjustable before construction.
 
 ### TEST-02 — Independent Verification
 
-- **TEST-02.01** — Automated regression tests must independently evaluate the terrain and water geometry produced by Water Wizard against established construction requirements and terrain invariants.
+- **TEST-02.01** — Automated regression tests must independently evaluate the terrain and water geometry produced by Landscape Editor against established construction requirements and terrain invariants.
 - **TEST-02.02** — Tests must not rely solely on hard-coded expected results derived from previously successful construction scenarios.
 - **TEST-02.03** — The testing framework must support new, previously unseen terrain configurations to verify that construction algorithms generalize beyond known test cases.
 
 ### TEST-03 — Offline First and Testing Environment Preservation
 
-- **TEST-03.01** — Water Wizard development must prioritize automated offline regression testing to identify and correct defects before requiring manual in-game testing.
+- **TEST-03.01** — Landscape Editor development must prioritize automated offline regression testing to identify and correct defects before requiring manual in-game testing.
 - **TEST-03.02** — The testing framework must execute applicable regression scenarios automatically against proposed code changes.
 - **TEST-03.03** — The testing framework must evaluate terrain geometry, water continuity, preservation of existing terrain and water, and other applicable construction requirements.
 - **TEST-03.04** — The testing framework must report individual test results, including failures and diagnostic information.
 - **TEST-03.05** — The testing framework must distinguish between simulated or independently calculated results and tests executed using the actual OpenRCT2 game engine.
 - **TEST-03.06** — Manual in-game testing should be reserved primarily for visual verification, functionality that cannot be reliably tested offline, and final acceptance.
-- **TEST-03.07** — The automated regression testing environment must be maintained as a permanent, version-controlled component of the Water Wizard repository, including harness source code, scenario definitions, baseline test parks, test settings, and documentation necessary to reproduce test executions.
+- **TEST-03.07** — The automated regression testing environment must be maintained as a permanent, version-controlled component of the Landscape Editor repository, including harness source code, scenario definitions, baseline test parks, test settings, and documentation necessary to reproduce test executions.
 - **TEST-03.08** — Changes to the testing framework must be committed to GitHub.
 - **TEST-03.09** — Test results must identify the plugin version, testing framework revision, and baseline data used.
 
@@ -44,13 +44,13 @@ This document defines **how Water Wizard behavior is validated**. It does not re
 
 ### TEST-06 — Terrain Geometry Integrity
 
-- **TEST-06.01** — The automated testing framework must verify that terrain generated or modified by Water Wizard maintains geometrically valid connections between adjacent tiles.
+- **TEST-06.01** — The automated testing framework must verify that terrain generated or modified by Landscape Editor maintains geometrically valid connections between adjacent tiles.
 - **TEST-06.02** — Validation must detect incompatible shared-edge elevations, misaligned corners, unintended gaps, spikes, and other terrain discontinuities.
 - **TEST-06.03** — Terrain validation must account for intentional elevation changes, including cliffs and waterfalls, without incorrectly identifying valid geometry as defective.
 
 ### TEST-07 — Terrain and Water Continuity
 
-- **TEST-07.01** — The automated testing framework must verify that Water Wizard creates continuous and correctly connected terrain and water features.
+- **TEST-07.01** — The automated testing framework must verify that Landscape Editor creates continuous and correctly connected terrain and water features.
 - **TEST-07.02** — Validation must confirm that riverbeds, riverbanks, waterfall pools, and connections to existing bodies of water form the intended geometry without unintended gaps, barriers, or disconnected sections.
 - **TEST-07.03** — The framework must distinguish intentional elevation changes and water-level transitions from construction defects.
 

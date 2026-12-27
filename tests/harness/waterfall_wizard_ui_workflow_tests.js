@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const source=fs.readFileSync(process.argv[2]||'src/water-wizard.js','utf8');
+const source=fs.readFileSync(process.argv[2]||'src/landscape-editor.js','utf8');
 function extract(start,end){
   const a=source.indexOf(start),b=source.indexOf(end,a+start.length);
   assert(a>=0&&b>a,'missing function boundaries '+start);

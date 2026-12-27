@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const source=fs.readFileSync(process.argv[2]||'src/water-wizard.js','utf8');
+const source=fs.readFileSync(process.argv[2]||'src/landscape-editor.js','utf8');
 const start=source.indexOf('function waterfallHasAcceptedSlopeGuideV09088(');
 const end=source.indexOf('function detectRiverWaterfallCandidates(',start);
 assert(start>=0&&end>start,'guide dedup helper must be present');

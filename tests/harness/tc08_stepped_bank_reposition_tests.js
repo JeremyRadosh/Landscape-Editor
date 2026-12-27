@@ -1,5 +1,5 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const src=fs.readFileSync('src/water-wizard.js','utf8');
+const src=fs.readFileSync('src/landscape-editor.js','utf8');
 new Function(src);
 assert(src.includes('var PLUGIN_VERSION = "0.9108"'));
 const begin=src.indexOf('function waterfallPlanCandidate(candidate){');

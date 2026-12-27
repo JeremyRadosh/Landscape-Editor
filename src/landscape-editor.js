@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9198 (Tighten Unsaved Style Changes prompt wording).
+// Landscape Editor — experimental v0.9199 (Rename plugin file to landscape-editor.js and update repository link).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9198";
+var PLUGIN_VERSION = "0.9199";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -24075,7 +24075,7 @@ function buildInfoTabWidgets() {
         { type:"groupbox", x:8, y:49, width:324, height:86, text:"About Landscape Editor" },
         { type:"label", x:16, y:65, width:308, height:14, text:PLUGIN_NAME+" (v"+PLUGIN_VERSION+")" },
         { type:"label", x:16, y:81, width:308, height:14, text:"Waterway, terraforming & scenery builder." },
-        { type:"label", x:16, y:97, width:308, height:14, text:"github.com/JeremyRadosh/Water-Wizard" },
+        { type:"label", x:16, y:97, width:308, height:14, text:"github.com/JeremyRadosh/Landscape-Editor" },
         { type:"label", x:16, y:113, width:308, height:14, text:"Authors: Jeremy Radosh & OpenAI | MIT" },
 
         { type:"groupbox", x:8, y:141, width:324, height:72, text:"Quick Guide" },

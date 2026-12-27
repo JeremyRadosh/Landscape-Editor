@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const source=fs.readFileSync('src/water-wizard.js','utf8');
+const source=fs.readFileSync('src/landscape-editor.js','utf8');
 new Function(source);
 const begin=source.indexOf('    function dropBankExposure(plan){');
 const end=source.indexOf('    var result=null;',begin);

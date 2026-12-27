@@ -1,9 +1,9 @@
-// Water Wizard Tester v0.001
-// Standalone companion test helper for Water Wizard (not part of the end-user Water Wizard plugin).
+// Landscape Editor Tester v0.002
+// Standalone companion test helper for Landscape Editor (not part of the end-user Landscape Editor plugin).
 /* global registerPlugin */
 
-var WW_TESTER_NAME = "Water Wizard Tester";
-var WW_TESTER_VERSION = "0.001";
+var WW_TESTER_NAME = "Landscape Editor Tester";
+var WW_TESTER_VERSION = "0.002";
 var WW_TESTER_WINDOW_CLASS = "ww-tester-window";
 var WW_TESTER_LEGACY_KEY = "OpenAI.RiverWaterfallBuilder.TestSelection.v1";
 var WW_TESTER_NAMED_KEY = "OpenAI.RiverWaterfallBuilder.NamedTestData.v1";
@@ -12,7 +12,7 @@ var WW_BRIDGE_RES_KEY = "WaterWizard.TestBridge.Response";
 
 var wwTesterSelectedIndex = 0;
 var wwTesterActiveName = "";
-var wwTesterStatus = "Ready. Open Water Wizard, draw a river, or load a saved test case.";
+var wwTesterStatus = "Ready. Open Landscape Editor, draw a river, or load a saved test case.";
 var wwTesterBusy = false;
 var wwTesterDeleteArmedName = "";
 var wwTesterReqSeq = 0;
@@ -66,7 +66,7 @@ function wwTesterSendBridge(req, onDone) {
         var directRes;
         try { directRes = globalThis.__waterWizardTestBridge.handle(req); }
         catch (err) { directRes = { ok: false, error: String(err) }; }
-        onDone(directRes || { ok: false, error: "Empty response from Water Wizard." });
+        onDone(directRes || { ok: false, error: "Empty response from Landscape Editor." });
         return;
     }
 
@@ -81,7 +81,7 @@ function wwTesterSendBridge(req, onDone) {
         context.sharedStorage.set(WW_BRIDGE_RES_KEY, null);
         context.sharedStorage.set(WW_BRIDGE_REQ_KEY, payload);
     } catch (err) {
-        onDone({ ok: false, error: "Could not send request to Water Wizard: " + String(err) });
+        onDone({ ok: false, error: "Could not send request to Landscape Editor: " + String(err) });
         return;
     }
 
@@ -106,7 +106,7 @@ function wwTesterSendBridge(req, onDone) {
             try { context.sharedStorage.set(WW_BRIDGE_REQ_KEY, null); } catch (e) {}
             onDone({
                 ok: false,
-                error: "Water Wizard did not respond. Make sure Water Wizard is installed and enabled."
+                error: "Landscape Editor did not respond. Make sure Landscape Editor is installed and enabled."
             });
         }
     }, 100);
@@ -139,7 +139,7 @@ function wwTesterLoadSelected() {
             return;
         }
         wwTesterActiveName = chosen;
-        wwTesterLog('Loaded "' + chosen + '" into Water Wizard.');
+        wwTesterLog('Loaded "' + chosen + '" into Landscape Editor.');
         wwTesterSetStatus(res.message || ('Loaded "' + chosen + '".'));
     });
 }
@@ -172,10 +172,10 @@ function wwTesterSaveNamed(name, fixture) {
 function wwTesterSaveCurrent() {
     if (wwTesterBusy) return;
     wwTesterDeleteArmedName = "";
-    wwTesterSetStatus("Reading current river selection from Water Wizard...");
+    wwTesterSetStatus("Reading current river selection from Landscape Editor...");
     wwTesterSendBridge({ action: "captureFixture" }, function (res) {
         if (!res || !res.ok || !res.fixture) {
-            wwTesterSetStatus((res && res.error) ? res.error : "Could not read selection from Water Wizard.");
+            wwTesterSetStatus((res && res.error) ? res.error : "Could not read selection from Landscape Editor.");
             return;
         }
         if (typeof ui.showTextInput !== "function") {
@@ -232,13 +232,13 @@ function wwTesterDeleteSelected() {
 function wwTesterSaveLog() {
     if (wwTesterBusy) return;
     wwTesterDeleteArmedName = "";
-    wwTesterSetStatus("Saving Water Wizard diagnostic log...");
+    wwTesterSetStatus("Saving Landscape Editor diagnostic log...");
     wwTesterSendBridge({ action: "saveLog" }, function (res) {
         if (!res || !res.ok) {
-            wwTesterSetStatus((res && res.error) ? res.error : "Could not save Water Wizard log.");
+            wwTesterSetStatus((res && res.error) ? res.error : "Could not save Landscape Editor log.");
             return;
         }
-        wwTesterSetStatus(res.message || "Saved Water Wizard diagnostic log.");
+        wwTesterSetStatus(res.message || "Saved Landscape Editor diagnostic log.");
     });
 }
 
@@ -363,7 +363,7 @@ function wwTesterOpenWindow(recreate) {
                 y: 134,
                 width: 348,
                 height: 24,
-                text: "Save Water Wizard Log",
+                text: "Save Landscape Editor Log",
                 isDisabled: wwTesterBusy,
                 onClick: wwTesterSaveLog
             },

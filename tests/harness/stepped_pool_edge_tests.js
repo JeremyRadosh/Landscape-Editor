@@ -1,7 +1,7 @@
 // Regression for intermediate stepped-waterfall pool width: no union-width bulges.
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const source=fs.readFileSync('src/water-wizard.js','utf8');
+const source=fs.readFileSync('src/landscape-editor.js','utf8');
 const begin=source.indexOf("}else if(kind==='pool'){");
 const end=source.indexOf('var crossMin=Math.ceil',begin);
 assert(begin>=0&&end>begin,'pool bounds planner exists');

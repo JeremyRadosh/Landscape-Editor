@@ -2,7 +2,7 @@
 // Inspects the actual v0.9108 UI construction without requiring OpenRCT2.
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
-const src=fs.readFileSync(path.join(__dirname,'../../src/water-wizard.js'),'utf8');
+const src=fs.readFileSync(path.join(__dirname,'../../src/landscape-editor.js'),'utf8');
 assert.doesNotThrow(()=>new Function(src));
 assert.match(src,/var PLUGIN_VERSION = "0\.9108"/);
 assert.match(src,/var PLUGIN_NAME = "Water Wizard"/);
