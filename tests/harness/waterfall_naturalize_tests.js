@@ -683,4 +683,54 @@ for (const natMode of ['off', 'low']) {
         'Stranded 1-tile drop island at y=' + islandY + ' behind dry notch y=' + notchY + ' must be pruned');
 }
 
-console.log('PASS: Waterfall Settings Naturalize (Off/Low/High), multi-step independence, 2-tile bank containment, 90-degree side walls, dead-end overhang trimming, diagonal waterfall preservation, elevated-cliff guard, widening pool connectivity, tight-hill fallback, TC21 tight 3-drop naturalize, TC22 detached drop-island pruning, per-waterfall independence, popup alerts, and persistence verified');
+// 12. TC23 regressions (v0.9204):
+//     - 4-row steep cliff allows up to 4 drops (using 1-tile ledges when pool space < steps - 1) and builds cleanly.
+//     - Elevated pool/drop tiles flanking lower dry terrain are pruned inward so zero water tiles float without sides.
+{
+    // 4-row steep sloped cliff (x=21..24), 16 base units high (8 water levels), width 6:
+    const steep4Hill = (x) => {
+        if (x <= 20) return { b: 30, s: 0 };
+        if (x === 21) return { b: 26, s: 12 };
+        if (x === 22) return { b: 22, s: 12 };
+        if (x === 23) return { b: 18, s: 12 };
+        if (x === 24) return { b: 14, s: 12 };
+        return { b: 14, s: 0 };
+    };
+    const hTc23Drops = buildRiverWithHill(55, 42, steep4Hill, { width: 6, y: 20, bank: 'riverwalk', naturalize: 'off' });
+    const pBase23 = JSON.parse(JSON.stringify(hTc23Drops.ctx.waterfallWizardPlan()));
+    assert.equal(pBase23.valid, true, 'TC23 4-row steep cliff base plan valid');
+    assert.equal(pBase23.maxSteps, 4, '4-row tall cliff must allow up to 4 drops (not capped at 2)');
+    hTc23Drops.ctx.waterfallWizardSelections[0].steps = 3;
+    const p3 = JSON.parse(JSON.stringify(hTc23Drops.ctx.waterfallWizardPlan()));
+    assert.equal(p3.valid, true, 'TC23 3-drop plan on 4-row cliff must be valid');
+    assert.equal(p3.steps, 3, 'TC23 3-drop plan produces 3 drops');
+    hTc23Drops.ctx.waterfallWizardSelections[0].steps = 4;
+    const p4 = JSON.parse(JSON.stringify(hTc23Drops.ctx.waterfallWizardPlan()));
+    assert.equal(p4.valid, true, 'TC23 4-drop plan on 4-row cliff must be valid');
+    assert.equal(p4.steps, 4, 'TC23 4-drop plan produces 4 drops');
+    hTc23Drops.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(hTc23Drops.ctx.waterfallWizardSelections))[0].state, 'built', 'TC23 4-drop waterfall builds cleanly');
+
+    // Bank containment test: outer flanks outside y=18..23 drop to b=14 at x=22..23
+    // while interior y=18..23 stays high (>= pool waterZ) -> exposed outer edge tiles (y=18, y=23) must be pruned inward!
+    const exposedFlankHill = (x, y) => {
+        if (x <= 20) return { b: 30, s: 0 };
+        if (x >= 25) return { b: 14, s: 0 };
+        if ((x === 22 || x === 23) && (y <= 17 || y >= 24)) return { b: 14, s: 0 };
+        if (x === 21) return { b: 28, s: 12 };
+        if (x === 22) return { b: 26, s: 12 };
+        if (x === 23) return { b: 24, s: 12 };
+        return { b: 16, s: 12 };
+    };
+    const hTc23Bank = buildRiverWithHill(55, 42, exposedFlankHill, { width: 6, y: 20, bank: 'riverwalk', naturalize: 'off' });
+    hTc23Bank.ctx.waterfallWizardSelections[0].steps = 2;
+    const pBank = JSON.parse(JSON.stringify(hTc23Bank.ctx.waterfallWizardPlan()));
+    assert.equal(pBank.valid, true, 'TC23 exposed-flank cliff narrows inward cleanly instead of building floating water');
+    const poolRow22 = pBank.rows.find(r => r.type === 'pool' && r.tiles.some(t => t.x === 22));
+    assert(poolRow22, 'Pool row at x=22 exists');
+    const poolYs = poolRow22.tiles.map(t => t.y);
+    assert(!poolYs.includes(18) && !poolYs.includes(23),
+        'Exposed outer pool edge tiles (y=18, y=23) beside lower dry bank must be pruned inward (got y=' + poolYs.join(',') + ')');
+}
+
+console.log('PASS: Waterfall Settings Naturalize (Off/Low/High), multi-step independence, 2-tile bank containment, 90-degree side walls, dead-end overhang trimming, diagonal waterfall preservation, elevated-cliff guard, widening pool connectivity, tight-hill fallback, TC21 tight 3-drop naturalize, TC22 detached drop-island pruning, TC23 max drops & bank containment, per-waterfall independence, popup alerts, and persistence verified');
