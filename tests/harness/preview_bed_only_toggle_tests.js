@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const pluginPath = process.argv[2] || path.join(__dirname, '../../src/water-wizard.js');
+const pluginPath = process.argv[2] || path.join(__dirname, '../../src/landscape-editor.js');
 const source = fs.readFileSync(pluginPath, 'utf8');
 
 function createHarness(W, H, sharedStore) {
@@ -141,7 +141,7 @@ function tileSetFromSelection(ui) {
 {
     const sharedStore = {};
     const h = createHarness(80, 80, sharedStore);
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
     const cb = win.findWidget('previewBedOnlyCheckbox');
     const box = win.findWidget('buildWaterwayGroupBox');
@@ -151,7 +151,7 @@ function tileSetFromSelection(ui) {
     assert.equal(cb.text, 'Highlight riverbed only');
     assert.equal(cb.isChecked, false, 'Must default to full highlight (unchecked)');
     assert(cb.y > dd.y + dd.height && cb.y + cb.height < selectBtn.y,
-        'Highlight riverbed only checkbox must sit between Draw Mode and Select River Path');
+        'Highlight riverbed only checkbox must sit between Draw Mode and Select Path');
     assert(cb.y + cb.height < box.y + box.height, 'Must fit inside Build Waterway groupbox');
 
     // Draw a hollow rectangle (5-tile-wide bed perimeter around an unselected center tile)
@@ -202,7 +202,7 @@ function tileSetFromSelection(ui) {
 {
     const sharedStore = {};
     const h = createHarness(80, 80, sharedStore);
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
     win.findWidget('riverWidthSpinner').onIncrement(); // width 5
     win.findWidget('previewBedOnlyCheckbox').onChange(true);
@@ -248,7 +248,7 @@ function tileSetFromSelection(ui) {
     assert.equal(sharedStore['OpenAI.RiverWaterfallBuilder.UserPreferences.v1'].previewBedOnly, true);
 
     const h2 = createHarness(80, 80, sharedStore);
-    h2.menuItems['Water Wizard']();
+    h2.menuItems['Landscape Editor']();
     const win2 = h2.ui.getWindow('river-waterfall-builder');
     assert.equal(win2.findWidget('previewBedOnlyCheckbox').isChecked, true,
         'previewBedOnly preference must persist across restart');

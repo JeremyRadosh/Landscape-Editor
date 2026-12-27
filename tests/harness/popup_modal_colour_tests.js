@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const pluginPath = process.argv[2] || path.join(__dirname, '../../src/water-wizard.js');
+const pluginPath = process.argv[2] || path.join(__dirname, '../../src/landscape-editor.js');
 const source = fs.readFileSync(pluginPath, 'utf8');
 
 function createHarness(opts) {
@@ -71,7 +71,7 @@ function createHarness(opts) {
             height: desc.height,
             colours: Array.isArray(desc.colours) ? desc.colours.slice() : null,
             get tabIndex() { return activeTab; },
-            set tabIndex(v) { activeTab = v; if (typeof desc.onTabChange === 'function') desc.onTabChange(); },
+            set tabIndex(v) { activeTab = v; if (desc.tabs && desc.tabs[activeTab]) win.widgets = desc.tabs[activeTab].widgets; if (typeof desc.onTabChange === 'function') desc.onTabChange(); },
             get widgets() { return activeWidgets; },
             set widgets(next) { activeWidgets = wrapWidgets(next); },
             findWidget(name) { return activeWidgets.find(w => w.name === name) || null; },
@@ -176,7 +176,7 @@ function createHarness(opts) {
     };
 }
 
-// 1. Static source audit: main window stays Light Blue [7,7,7], all 17 secondary ui.openWindow sites use Teal [9,9,9]/[9,9] (zero grey)
+// 1. Static source audit: main window stays Light Blue [7,7,7], all 20 secondary ui.openWindow sites use Teal [9,9,9]/[9,9] (zero grey)
 {
     const matches = [];
     const re = /colours\s*:\s*(\[[^\]]+\]|[A-Z0-9_]+)/g;
@@ -186,14 +186,14 @@ function createHarness(opts) {
         const snippet = source.slice(Math.max(0, m.index - 220), m.index + 80);
         matches.push({ line, colour: m[1], snippet });
     }
-    assert.equal(matches.length, 18, `Expected exactly 18 colours: properties across all windows, found ${matches.length}`);
+    assert.equal(matches.length, 21, `Expected exactly 21 colours: properties across all windows, found ${matches.length}`);
 
     const mainMatches = matches.filter(x => x.colour === '[7, 7, 7]');
-    assert.equal(mainMatches.length, 1, 'Only the main Water Wizard window should use Light Blue [7, 7, 7]');
+    assert.equal(mainMatches.length, 1, 'Only the main Landscape Editor window should use Light Blue [7, 7, 7]');
     assert(mainMatches[0].snippet.includes('classification: WINDOW_CLASS'), 'Only WINDOW_CLASS may keep [7, 7, 7]');
 
     const tealMatches = matches.filter(x => x.colour === '[9,9,9]' || x.colour === '[9, 9, 9]' || x.colour === '[9,9]');
-    assert.equal(tealMatches.length, 17, 'All 17 secondary ui.openWindow sites must use Teal [9,9,9] / [9,9]');
+    assert.equal(tealMatches.length, 20, 'All 20 secondary ui.openWindow sites must use Teal [9,9,9] / [9,9]');
 
     const greyMatches = matches.filter(x => x.colour.includes('0') || x.colour.includes('1'));
     assert.equal(greyMatches.length, 0, 'No secondary window should use grey or charcoal');
@@ -202,12 +202,12 @@ function createHarness(opts) {
 // 2. Main window colour + modal lock & unlock across dialogs and [X] close
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const mainWin = h.ui.getWindow('river-waterfall-builder');
-    assert(mainWin, 'Main Water Wizard window must open');
+    assert(mainWin, 'Main Landscape Editor window must open');
     assert.deepEqual(Array.from(mainWin.colours), [7, 7, 7], 'Main window stays Light Blue [7, 7, 7]');
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, false);
-    assert.equal(mainWin.findWidget('editStyleButton').isDisabled, false);
+    assert.equal(mainWin.findWidget('landscapingTypeDropdown').isDisabled, false);
 
     // Activate draw tool; opening any modal popup must cancel the active draw tool
     mainWin.findWidget('selectPathButton').onClick();
@@ -221,10 +221,10 @@ function createHarness(opts) {
     assert.equal(h.hasActiveTool(), false, 'Modal Confirm must cancel active draw tool');
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, true, 'Main spinner locked while Confirm open');
     assert.equal(mainWin.findWidget('selectPathButton').isDisabled, true, 'Select Path locked while Confirm open');
-    assert.equal(mainWin.findWidget('editStyleButton').isDisabled, true, 'Edit Style button locked while Confirm open');
+    assert.equal(mainWin.findWidget('landscapingTypeDropdown').isDisabled, true, 'Style dropdown locked while Confirm open');
     confirmWin.close(); // simulate [X]
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, false, 'Main spinner unlocked when Confirm closed via [X]');
-    assert.equal(mainWin.findWidget('editStyleButton').isDisabled, false);
+    assert.equal(mainWin.findWidget('landscapingTypeDropdown').isDisabled, false);
 
     // 2b. Info dialog: Teal [9,9,9], locks & unlocks cleanly
     h.ctx.riverShowInfoDialogV09163('Notice', 'Info line 1', 'Info line 2');
@@ -253,44 +253,36 @@ function createHarness(opts) {
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, false);
 }
 
-// 3. Edit Style -> Save Style As & Visual Picker nested modal locking + [X] unlock
+// 3. Styles tab -> Save Style As & Visual Picker modal locking + [X] unlock
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const mainWin = h.ui.getWindow('river-waterfall-builder');
 
-    mainWin.findWidget('editStyleButton').onClick();
-    const edWin = h.ui.getWindow('rwb-style-editor');
-    assert(edWin);
-    assert.deepEqual(Array.from(edWin.colours), [9, 9, 9], 'Edit Style popup uses Teal [9, 9, 9]');
-    assert.equal(mainWin.findWidget('editStyleButton').isDisabled, true);
-    assert.equal(edWin.findWidget('styleEditorSaveButton').isDisabled, false);
-    assert.equal(edWin.findWidget('styleEditorCancelButton').isDisabled, false);
+    mainWin.tabIndex = 3; // Styles tab
+    assert.equal(mainWin.findWidget('stylesTabSaveAsButton').isDisabled, false);
 
-    // Open Save Style As -> Edit Style buttons become disabled until closed
-    edWin.findWidget('styleEditorSaveAsButton').onClick();
+    // Open Save Style As -> Styles tab controls become disabled until closed
+    mainWin.findWidget('stylesTabSaveAsButton').onClick();
     const saveAsWin = h.ui.getWindow('rwb-style-save-as');
     assert(saveAsWin);
     assert.deepEqual(Array.from(saveAsWin.colours), [9, 9, 9], 'Save Style As uses Teal [9, 9, 9]');
-    assert.equal(edWin.findWidget('styleEditorSaveButton').isDisabled, true, 'Edit Style Save locked while Save As open');
-    assert.equal(edWin.findWidget('styleEditorCancelButton').isDisabled, true, 'Edit Style Cancel locked while Save As open');
-    assert.equal(edWin.findWidget('landscapingWidthSpinner').isDisabled, true, 'Edit Style Edge spinner locked while Save As open');
+    assert.equal(mainWin.findWidget('stylesTabSaveAsButton').isDisabled, true, 'Styles Save As locked while Save As dialog open');
+    assert.equal(mainWin.findWidget('stylesTabStyleDropdown').isDisabled, true, 'Styles dropdown locked while Save As dialog open');
     saveAsWin.findWidget('saveAsCancelButton').onClick();
-    assert.equal(edWin.findWidget('styleEditorSaveButton').isDisabled, false, 'Edit Style Save unlocked after Save As Cancel');
-    assert.equal(mainWin.findWidget('editStyleButton').isDisabled, true, 'Main window remains locked while Edit Style open');
+    assert.equal(mainWin.findWidget('stylesTabSaveAsButton').isDisabled, false, 'Styles Save As unlocked after Cancel');
 
-    // Open Tropical Tree Visual Picker on top of Edit Style -> Edit Style locked; Confirm on top of Visual Picker locks Visual Picker too
-    edWin.findWidget('rockyTreeSlotButton_0').onClick();
+    // Open Visual Picker from Styles tab -> Confirm on top of Visual Picker locks Visual Picker cleanly
+    mainWin.findWidget('rockyTreeSlotButton_0').onClick();
     const pickerWin = h.ui.getWindow('rwb-visual-object-picker');
     assert(pickerWin);
     assert.deepEqual(Array.from(pickerWin.colours), [9, 9, 9], 'Visual Picker uses Teal [9, 9, 9]');
-    assert.equal(edWin.findWidget('styleEditorSaveButton').isDisabled, true, 'Edit Style locked while Visual Picker open');
+    assert.equal(mainWin.findWidget('stylesTabSaveAsButton').isDisabled, true, 'Styles tab locked while Visual Picker open');
 
-    // Select a tree so Clear button becomes enabled, then click Clear -> opens Confirm over Visual Picker
     pickerWin.findWidget('visualPickerItem_0').onClick();
     const pickerWin2 = h.ui.getWindow('rwb-visual-object-picker');
     assert(pickerWin2);
-    assert.equal(edWin.findWidget('styleEditorSaveButton').isDisabled, true, 'Edit Style stays locked when Visual Picker refreshes');
+    assert.equal(mainWin.findWidget('stylesTabSaveAsButton').isDisabled, true, 'Styles tab stays locked when Visual Picker refreshes');
     pickerWin2.findWidget('tropicalTreePickerClear').onClick();
     const clearConfirm = h.ui.getWindow('rwb-confirm-dialog');
     assert(clearConfirm);
@@ -299,15 +291,14 @@ function createHarness(opts) {
     assert.equal(pickerWin2.findWidget('tropicalTreePickerDone').isDisabled, false, 'Visual Picker Done restored after Confirm Cancel');
 
     pickerWin2.close(); // close Visual Picker via [X]
-    assert.equal(edWin.findWidget('styleEditorSaveButton').isDisabled, false, 'Edit Style Save restored after Visual Picker [X]');
-    edWin.close(); // close Edit Style via [X]
-    assert.equal(mainWin.findWidget('editStyleButton').isDisabled, false, 'Main window unlocked after Edit Style [X]');
+    assert.equal(mainWin.findWidget('stylesTabSaveAsButton').isDisabled, false, 'Styles tab unlocked after Visual Picker [X]');
+    mainWin.tabIndex = 0;
 }
 
 // 4. Undo Picker + Confirm nested lock, Waterfall Wizard Teal [9,9,9], Boardwalk Teal [9,9,9], Spillover [9,9,9]
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const mainWin = h.ui.getWindow('river-waterfall-builder');
 
     // Waterfall Wizard -> Teal [9,9,9], locks main window, Done unlocks cleanly
@@ -372,56 +363,40 @@ function createHarness(opts) {
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, false, 'Main window unlocked after Undo Picker Close');
 }
 
-// 5. OpenRCT2 deferred window.close() regression: Save / Cancel / Save As / Visual Picker / Dialogs must unlock immediately even if ui.getWindow still returns closing window on that frame
+// 5. OpenRCT2 deferred window.close() regression: Save As / Visual Picker / Zones / Dialogs must unlock immediately even if ui.getWindow still returns closing window on that frame
 {
     const h = createHarness({ deferredClose: true });
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const mainWin = h.ui.getWindow('river-waterfall-builder');
 
-    // 5a. Edit Style -> Save under deferred close
-    mainWin.findWidget('editStyleButton').onClick();
-    const edWin = h.ui.getWindow('rwb-style-editor');
-    assert(edWin);
-    assert.equal(mainWin.findWidget('editStyleButton').isDisabled, true);
-    edWin.findWidget('landscapingWidthSpinner').onIncrement();
-    edWin.findWidget('styleEditorSaveButton').onClick();
-    assert.equal(mainWin.findWidget('editStyleButton').isDisabled, false, 'Edit Style Save must re-enable main window immediately under deferred close');
-    assert.equal(mainWin.findWidget('selectPathButton').isDisabled, false, 'Select River Path must re-enable immediately after Edit Style Save');
-    h.flushDeferredCloses();
-    assert.equal(mainWin.findWidget('editStyleButton').isDisabled, false);
-
-    // 5b. Edit Style -> Cancel and [X] under deferred close
-    mainWin.findWidget('editStyleButton').onClick();
-    const edWin2 = h.ui.getWindow('rwb-style-editor');
-    assert.equal(mainWin.findWidget('editStyleButton').isDisabled, true);
-    edWin2.findWidget('styleEditorCancelButton').onClick();
-    assert.equal(mainWin.findWidget('editStyleButton').isDisabled, false, 'Edit Style Cancel must re-enable main window under deferred close');
+    // 5a. Styles tab -> Save As -> Cancel under deferred close
+    mainWin.tabIndex = 3;
+    mainWin.findWidget('stylesTabSaveAsButton').onClick();
+    const saveAsWin0 = h.ui.getWindow('rwb-style-save-as');
+    assert(saveAsWin0);
+    assert.equal(mainWin.findWidget('stylesTabSaveAsButton').isDisabled, true);
+    saveAsWin0.findWidget('saveAsCancelButton').onClick();
+    assert.equal(mainWin.findWidget('stylesTabSaveAsButton').isDisabled, false, 'Save As Cancel must re-enable main window under deferred close');
     h.flushDeferredCloses();
 
-    // 5c. Edit Style -> Save As -> Save (closes two windows at once!) under deferred close
-    mainWin.findWidget('editStyleButton').onClick();
-    const edWin3 = h.ui.getWindow('rwb-style-editor');
-    edWin3.findWidget('styleEditorSaveAsButton').onClick();
+    // 5b. Styles tab -> Save As -> Confirm under deferred close
+    mainWin.findWidget('stylesTabSaveAsButton').onClick();
     const saveAsWin = h.ui.getWindow('rwb-style-save-as');
     saveAsWin.findWidget('saveAsNameBox').onChange('Custom Deferred Test');
     saveAsWin.findWidget('saveAsConfirmButton').onClick();
-    assert.equal(mainWin.findWidget('editStyleButton').isDisabled, false, 'Save As confirm must re-enable main window under deferred close');
+    assert.equal(mainWin.findWidget('stylesTabSaveAsButton').isDisabled, false, 'Save As confirm must re-enable main window under deferred close');
     h.flushDeferredCloses();
 
-    // 5d. Edit Style -> Visual Picker -> Done, then Save under deferred close
-    mainWin.findWidget('editStyleButton').onClick();
-    const edWin4 = h.ui.getWindow('rwb-style-editor');
-    edWin4.findWidget('rockyTreeSlotButton_0').onClick();
+    // 5c. Styles tab -> Visual Picker -> Done, then Save under deferred close
+    mainWin.findWidget('rockyTreeSlotButton_0').onClick();
     const pickerWin = h.ui.getWindow('rwb-visual-object-picker');
-    assert.equal(edWin4.findWidget('styleEditorSaveButton').isDisabled, true);
+    assert.equal(mainWin.findWidget('stylesTabSaveAsButton').isDisabled, true);
     pickerWin.findWidget('tropicalTreePickerDone').onClick();
-    assert.equal(edWin4.findWidget('styleEditorSaveButton').isDisabled, false, 'Visual Picker Done must re-enable Edit Style Save under deferred close');
-    h.flushDeferredCloses();
-    edWin4.findWidget('styleEditorSaveButton').onClick();
-    assert.equal(mainWin.findWidget('editStyleButton').isDisabled, false, 'Edit Style Save after Visual Picker must re-enable main window');
+    assert.equal(mainWin.findWidget('stylesTabSaveAsButton').isDisabled, false, 'Visual Picker Done must re-enable Styles tab under deferred close');
     h.flushDeferredCloses();
 
-    // 5e. Info, Confirm, Undo Picker, Waterfall, Boardwalk under deferred close
+    // 5d. Switch to Water tab; test Info, Confirm, Undo Picker, Waterfall, Boardwalk under deferred close
+    mainWin.tabIndex = 0;
     h.ctx.riverShowInfoDialogV09163('Notice', 'Test', '');
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, true);
     h.ui.getWindow('rwb-style-info-dialog').findWidget('infoOkButton').onClick();
@@ -432,6 +407,17 @@ function createHarness(opts) {
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, true);
     h.ui.getWindow('rwb-confirm-dialog').findWidget('confirmCancelButton').onClick();
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, false, 'Confirm Cancel unlocks under deferred close');
+    h.flushDeferredCloses();
+
+    // 5e. Terraforming Zones & Styles popup -> Teal [9,9,9], locks Main window, Done unlocks under deferred close
+    mainWin.tabIndex = 1;
+    mainWin.findWidget('tfOpenZonesButton').onClick();
+    const zonesWin = h.ui.getWindow('rwb-tf-zones-appearance');
+    assert(zonesWin, 'Zones & Styles modal popup must open');
+    assert.deepEqual(Array.from(zonesWin.colours), [9, 9, 9], 'Zones & Styles popup uses Teal [9, 9, 9]');
+    assert.equal(mainWin.findWidget('tfOpenZonesButton').isDisabled, true, 'Main window locked while Zones popup open');
+    zonesWin.findWidget('tfZonesCloseBtn').onClick();
+    assert.equal(mainWin.findWidget('tfOpenZonesButton').isDisabled, false, 'Main window unlocked after Zones Done');
     h.flushDeferredCloses();
 }
 

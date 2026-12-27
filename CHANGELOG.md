@@ -4,6 +4,22 @@ Only verified development and release milestones are listed. A version being pre
 
 ## main branch
 
+### v0.9199 — December 27, 2026 (Beta Release on `main`)
+- Major feature and rebrand release promoted to `main` for `v0.9199` (`PR #166` / `PR #167` / `PR #168` / `PR #169`), explicitly approved by the project owner after in-game OpenRCT2 testing (`Plugin API v127`).
+- Updated [README.md](README.md) for `v0.9199`.
+- **Rebrand from Water Wizard to Landscape Editor (`v0.9195`–`v0.9199`):**
+  - Renamed player-facing plugin title, menu entry, tabs, docs, repository (`JeremyRadosh/Landscape-Editor`), Project #1 (*Landscape Editor Project*), plugin file (`src/landscape-editor.js`), CI harnesses, and **Landscape Editor Tester** (`v0.002`).
+  - Standardized pure-noun main window tabs (`Water Features`, `Terrain`, `Scenery`, `Styles`, `Information`) with matching top tab title headers and group box labels (`Dimensions`, `Bank & Style`, `Select Path`).
+- **Terrain Tab (`v0.9175`–`v0.9194`):**
+  - Added `1x1`–`64x64` additive tile **Selection** (`Select Land`, `Erase`, `Undo`, `Clear`), **Grading** with independent **Peak Slope** (`10:1`–`1:1`), **Base Slope** (`10:1`–`1:1`), **Rounded Top** / **Flat Top**, and **Curve** slope progression (`Gentle` / `Balanced` / `Steep`), **Smooth**, and full sculpt **Undo**.
+  - Added **Zones & Styles** popup supporting up to `4` elevation bands (visibility toggles, natural ground/wall visual swatches, automatic cliff-band side transitions, scenery placement on **Done**) plus an on/off toggle and read-only zone summary report on the main tab.
+  - Hardened mound-top divot flattening during elevation raises and strictly scoped `Smooth` and `Done` scenery placement to the active sculpt region.
+- **Scenery & Unified Styles Tabs (`v0.9191`–`v0.9199`):**
+  - Added the dedicated **Scenery** painting tab (`Selection` `1x1`–`64x64`, `Style` dropdown, `"Scenery only (leave terrain as-is)"` opt-out checkbox, `Skip steep cliff slopes`, overwrite conflict prompt & highlight, and full `Undo`).
+  - Consolidated **Natural** (`Forest`, `Grassy`, `Rocky Shore`, `Snowy Peak`, `Tropical Beach`) and **Boardwalk** (`Riverwalk`) style editing, Ground/Wall visual swatches, **Save As...**, and **Delete** into the unified **Styles** tab, with **Unsaved Style Changes** (`Save` / `Keep Draft` / `Discard`) protection across tab switches and adequate **Terrain Surface** groupbox padding.
+- **Verification:**
+  - Owner-verified in-game in OpenRCT2 (`Plugin API v127`); all `55` offline regression harnesses (including `terraforming_tab_tests.js` and `scenery_painting_tab_tests.js`), ESLint static analysis (`0` new errors), historical park lab replays, `TC04` baseline verification, `main-release-docs` guard, and dynamic `v0.9199` version check pass cleanly.
+
 ### v0.9174 — December 24, 2026 (Beta Hotfix Release on `main`)
 - Hotfix promotion to `main` for `v0.9174` (`PR #163` / `PR #164`), explicitly approved by the project owner after in-game OpenRCT2 testing (`Plugin API v127`, Test Case 20 in `Fun_Park.park`).
 - Updated [README.md](README.md) for `v0.9174`.

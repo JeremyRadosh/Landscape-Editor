@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const src=fs.readFileSync('src/water-wizard.js','utf8');
+const src=fs.readFileSync('src/landscape-editor.js','utf8');
 function segment(a,b){const i=src.indexOf(a),j=src.indexOf(b,i+a.length);assert(i>=0&&j>i,'Missing production anchors '+a);return src.slice(i,j);}
 const code=segment('function riverLandscapingExtrasV09108(', 'function riverPaintSandyTerrainV09099(')+
  segment('function riverForestObjectIndexV09102(id){','function generateRiver(');

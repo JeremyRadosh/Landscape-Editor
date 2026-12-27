@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const pluginPath = process.argv[2] || path.join(__dirname, '../../src/water-wizard.js');
+const pluginPath = process.argv[2] || path.join(__dirname, '../../src/landscape-editor.js');
 const source = fs.readFileSync(pluginPath, 'utf8');
 
 function createHarness(opts) {
@@ -280,7 +280,7 @@ function createHarness(opts) {
 {
     const sharedStore = {};
     const h = createHarness({ sharedStore });
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
 
     const sp = win.findWidget('eraserSizeSpinner');
@@ -303,7 +303,7 @@ function createHarness(opts) {
     assert.equal(win.findWidget('eraserSizeSpinner').text, '7x7');
 
     const h2 = createHarness({ sharedStore });
-    h2.menuItems['Water Wizard']();
+    h2.menuItems['Landscape Editor']();
     assert.equal(h2.ui.getWindow('river-waterfall-builder').findWidget('eraserSizeSpinner').text, '7x7',
         'Auto-saved eraserSize must persist across sessions');
 }
@@ -311,7 +311,7 @@ function createHarness(opts) {
 // 2. Continue drawing on Select River Path, riverbed-only live view during Erase, mutual exclusion & close cleanup
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
     h.ctx.riverWidth = 2;
     h.ctx.riverDepth = 2;
@@ -364,7 +364,7 @@ function createHarness(opts) {
 // 3. Configurable Erase (1x1 + 3x3), ignore outer non-riverbed tiles, re-draw un-erase, and LIFO Undo
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
     h.ctx.riverWidth = 2;
     h.ctx.riverDepth = 2;
@@ -415,7 +415,7 @@ function createHarness(opts) {
 // 4. Trimmed tail re-wraps banks, Tropical/Forest Edge, and footprint cleanly without bald gaps
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
     h.ctx.riverWidth = 2;
     h.ctx.riverDepth = 2;
@@ -454,7 +454,7 @@ function createHarness(opts) {
 
     // Erasing all riverbed tiles disables Build River
     const hEmpty = createHarness();
-    hEmpty.menuItems['Water Wizard']();
+    hEmpty.menuItems['Landscape Editor']();
     const wEmpty = hEmpty.ui.getWindow('river-waterfall-builder');
     hEmpty.ctx.riverWidth = 2;
     hEmpty.ctx.riverDepth = 1;
@@ -469,7 +469,7 @@ function createHarness(opts) {
 // 5. Water Wizard Tester fixture round-trip with erasedTiles + Clear resets erase state
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
     h.ctx.riverWidth = 2;
     h.ctx.riverDepth = 2;
@@ -496,7 +496,7 @@ function createHarness(opts) {
 // 6. X-shaped Riverwalk canal + 3x3 arm trim: 100% perimeter walkway coverage + 4 distinct end-cap sections
 {
     const h = createHarness({ W: 64, H: 64 });
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
     h.ctx.setLandscapingOption('pathwaysWalls', true);
     h.ctx.riverWidth = 2;

@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
-const plugin=fs.readFileSync(process.argv[2]||'src/water-wizard.js','utf8');
+const plugin=fs.readFileSync(process.argv[2]||'src/landscape-editor.js','utf8');
 const park=JSON.parse(fs.readFileSync(process.argv[3]||'tests/legacy-park-lab/replay_outputs/tc06-baseline.json','utf8'));
 const c=JSON.parse(fs.readFileSync(process.argv[4]||'tests/fixtures/named-test-cases.json','utf8')).cases['Test Case 06'];
 const W=park.width,H=park.height;

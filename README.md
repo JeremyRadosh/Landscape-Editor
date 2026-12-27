@@ -1,14 +1,14 @@
-# Water Wizard
+# Landscape Editor
 
-> Build realistic rivers, stepped waterfalls, canal-style Riverwalks, and themed shorelines directly inside OpenRCT2—complete with automated terrain sculpting, water placement, scenery scattering, and full build undo.
+> Build realistic rivers, stepped waterfalls, canal-style Riverwalks, sculpted mountains/hillsides, and themed scenery directly inside OpenRCT2—complete with elevation-zoned terrain styling, scenery painting, shared preset management, and full build undo.
 
-[![Latest Release](https://img.shields.io/badge/release-v0.9174%20(Beta)-0ea5e9)](https://github.com/JeremyRadosh/Water-Wizard/releases/latest)
-[![Download Plugin](https://img.shields.io/badge/download-water--wizard.js-22c55e)](https://github.com/JeremyRadosh/Water-Wizard/releases/latest)
+[![Latest Release](https://img.shields.io/badge/release-v0.9199%20(Beta)-0ea5e9)](https://github.com/JeremyRadosh/Landscape-Editor/releases/latest)
+[![Download Plugin](https://img.shields.io/badge/download-landscape--editor.js-22c55e)](https://github.com/JeremyRadosh/Landscape-Editor/releases/latest)
 [![OpenRCT2 Plugin API](https://img.shields.io/badge/OpenRCT2%20API-v127-blue)](https://openrct2.org/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](https://github.com/JeremyRadosh/Water-Wizard/blob/main/LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](https://github.com/JeremyRadosh/Landscape-Editor/blob/main/LICENSE)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/JeremyRadosh/Water-Wizard/main/docs/media/hero-waterway.PNG" alt="Water Wizard compact window and Edit Style popup beside Grassy rivers and stepped waterfalls in OpenRCT2" width="760">
+  <img src="https://raw.githubusercontent.com/JeremyRadosh/Landscape-Editor/main/docs/media/hero-waterway.PNG" alt="Landscape Editor compact window and Edit Style popup beside Grassy rivers and stepped waterfalls in OpenRCT2" width="760">
 </p>
 <p align="center">
   <em>Building Grassy waterways and stepped waterfalls alongside the modal <strong>Edit Style</strong> popup in OpenRCT2 (v0.9171).</em>
@@ -18,24 +18,25 @@
 
 ## What It Does
 
-- **Draw natural waterways on owned land:** Sketch across flat terrain, hills, cliffs, or existing water using **Freehand Drag** or **Point-to-Point** mode; **Water Wizard** carves the riverbed, slopes the banks, fills water, and blends existing river/lake joins automatically.
+- **Draw natural waterways on owned land:** Sketch across flat terrain, hills, cliffs, or existing water using **Freehand Drag** or **Point-to-Point** mode; **Landscape Editor** carves the riverbed, slopes the banks, fills water, and blends existing river/lake joins automatically.
 - **Turn terrain drops into stepped waterfalls:** The interactive **Waterfall Construction** wizard lets you tune drop counts, **Naturalize** jaggedness, intermediate **Pool width**, waterfall wall color, and **Waterfall churn**, even along steep or diagonal hillsides.
-- **Theme shorelines or save custom styles:** Choose built-in **Grassy**, **Forest**, **Rocky Shore**, **Tropical Beach**, **Riverwalk** (vertical canal walls, boardwalk paths, fences, bins, lights, and benches), or **`-none-`** (bare waterway with `Edge = 0` and no bank styling/scenery), or customize any editable style in the modal **Edit Style** popup and save your own variants with **Save As...**.
-- **Edit safely without guesswork:** Toggle **Highlight riverbed only** to spot gaps inside wide rivers/lakes, trim paths with the configurable **Erase** (`1x1`–`8x8`) brush, review highlighted scenery conflicts and spillover warnings before terrain changes, or revert up to **3** entire rivers (including cleared pre-existing scenery) with **Undo River**.
+- **Sculpt graded terrain & mountains:** Select custom footprints (`1x1`–`64x64`), raise or lower hills with **Peak/Base Slope** grading (`10:1`–`1:1`, **Rounded Top** / **Flat Top**, **Curve** presets), **Smooth**, elevation bands (**Zones 1–4**), and natural surface/scenery application on **Done**.
+- **Paint scenery anywhere & manage unified styles:** Paint ground/walls and scattered foliage on any selected land region (with **Scenery only (leave terrain as-is)** opt-out), and customize, duplicate (**Save As...**), or delete styles once in the dedicated **Styles** tab with unsaved-draft protection.
+- **Edit safely without guesswork:** Toggle **Highlight riverbed only** to spot gaps inside wide rivers/lakes, trim paths with the configurable **Erase** brush, review highlighted scenery conflicts and spillover warnings before terrain changes, or revert entire builds with **Undo**.
 
 ---
 
 ## Installation
 
-1. Download **`water-wizard.js`** from the [**Latest GitHub Release (`v0.9174`)**](https://github.com/JeremyRadosh/Water-Wizard/releases/latest).
-2. Copy **`water-wizard.js`** into your OpenRCT2 `plugin/` directory:
-   - **Windows:** `%USERPROFILE%\Documents\OpenRCT2\plugin\water-wizard.js`
-   - **macOS:** `~/Library/Application Support/OpenRCT2/plugin/water-wizard.js`
-   - **Linux:** `~/.config/OpenRCT2/plugin/water-wizard.js`
-3. Open **OpenRCT2** (single-player / latest `develop` or Plugin API v127+) and launch **Water Wizard** from the **Map** toolbar menu.
+1. Download **`landscape-editor.js`** from the [**Latest GitHub Release (`v0.9199`)**](https://github.com/JeremyRadosh/Landscape-Editor/releases/latest).
+2. Copy **`landscape-editor.js`** into your OpenRCT2 `plugin/` directory:
+   - **Windows:** `%USERPROFILE%\Documents\OpenRCT2\plugin\landscape-editor.js`
+   - **macOS:** `~/Library/Application Support/OpenRCT2/plugin/landscape-editor.js`
+   - **Linux:** `~/.config/OpenRCT2/plugin/landscape-editor.js`
+3. Open **OpenRCT2** (single-player / latest `develop` or Plugin API v127+) and launch **Landscape Editor** from the **Map** toolbar menu.
 
 > [!IMPORTANT]
-> Enable **Disable Clearance Checks** in OpenRCT2's **Cheats** menu before building waterfalls, Riverwalk boardwalks, or shore scenery. Water Wizard alerts you with a popup prompt if **Disable Clearance Checks** is turned off.
+> Enable **Disable Clearance Checks** in OpenRCT2's **Cheats** menu before building waterfalls, Riverwalk boardwalks, or shore scenery. Landscape Editor alerts you with a popup prompt if **Disable Clearance Checks** is turned off.
 
 ---
 
@@ -45,12 +46,12 @@
 
 - **Draw Mode (`Freehand Drag` vs. `Point-to-Point`):** Drag freehand curves across the map, or switch to **Point-to-Point** to click corners with a live straight-line preview (double-click the last tile to finish a chain).
 - **Highlight riverbed only:** Toggle between previewing the full waterway footprint (riverbed + banks + edge, including any targeted diagonal bend relief corners, default) and highlighting only the riverbed water channel so missed interior gaps stand out clearly before you build.
-- **Continue Drawing & Precision Erase (`1x1`–`8x8`):** Clicking **Select River Path** preserves your current strokes so you can extend branches or patch sections. Switch to **Erase** (`1x1`–`8x8`) to carve openings or trim sections cleanly—banks, boardwalks, and edges automatically re-wrap around the surviving bed.
-- **Safe Scenery Overwrite Prompt & Highlight:** When your drawn footprint (riverbed, banks, and **Edge**) overlaps existing ground trees, shrubs, flowers, rocks, or ground fences, Water Wizard highlights only the conflicting tiles and prompts **Continue / Cancel** with exact counts—while leaving coasters, paths, large buildings, existing waterfalls, and elevated roofs intact.
+- **Continue Drawing & Precision Erase (`1x1`–`8x8`):** Clicking **Select Path** preserves your current strokes so you can extend branches or patch sections. Switch to **Erase** (`1x1`–`8x8`) to carve openings or trim sections cleanly—banks, boardwalks, and edges automatically re-wrap around the surviving bed.
+- **Safe Scenery Overwrite Prompt & Highlight:** When your drawn footprint (riverbed, banks, and **Edge**) overlaps existing ground trees, shrubs, flowers, rocks, or ground fences, Landscape Editor highlights only the conflicting tiles and prompts **Continue / Cancel** with exact counts—while leaving coasters, paths, large buildings, existing waterfalls, and elevated roofs intact.
 - **LIFO Undo & Clear:** **Undo** steps backward across both draw strokes/segments and erase actions in order; **Clear** resets the current selection after confirmation.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/JeremyRadosh/Water-Wizard/main/docs/media/draw-preview.PNG" alt="Highlight riverbed only mode showing the highlighted water channel grid before building" width="720">
+  <img src="https://raw.githubusercontent.com/JeremyRadosh/Landscape-Editor/main/docs/media/draw-preview.PNG" alt="Highlight riverbed only mode showing the highlighted water channel grid before building" width="720">
 </p>
 <p align="center">
   <em>Using <strong>Highlight riverbed only</strong> to preview the exact water channel footprint before building.</em>
@@ -74,8 +75,8 @@
 
 <table>
   <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/JeremyRadosh/Water-Wizard/main/docs/media/style-tropical-beach.PNG" alt="Tropical Beach style shoreline with palm trees, sandy banks, and cascading waterfall lake" width="380"><br><em>Tropical Beach</em></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/JeremyRadosh/Water-Wizard/main/docs/media/style-rocky-shore.PNG" alt="Rocky Shore style shoreline with rock texture, conifers, and multi-drop waterfalls" width="380"><br><em>Rocky Shore</em></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/JeremyRadosh/Landscape-Editor/main/docs/media/style-tropical-beach.PNG" alt="Tropical Beach style shoreline with palm trees, sandy banks, and cascading waterfall lake" width="380"><br><em>Tropical Beach</em></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/JeremyRadosh/Landscape-Editor/main/docs/media/style-rocky-shore.PNG" alt="Rocky Shore style shoreline with rock texture, conifers, and multi-drop waterfalls" width="380"><br><em>Rocky Shore</em></td>
   </tr>
 </table>
 
@@ -88,7 +89,7 @@
 - Automatically places spaced **Bins**, **Lights**, and **Benches** (configurable **Freq `1`–`10`**) along constructed boardwalks.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/JeremyRadosh/Water-Wizard/main/docs/media/style-riverwalk-canal.PNG" alt="Riverwalk canal built with Point-to-Point draw mode, brick boardwalks, fences, lamps, benches, and bins" width="720">
+  <img src="https://raw.githubusercontent.com/JeremyRadosh/Landscape-Editor/main/docs/media/style-riverwalk-canal.PNG" alt="Riverwalk canal built with Point-to-Point draw mode, brick boardwalks, fences, lamps, benches, and bins" width="720">
 </p>
 <p align="center">
   <em>Zig-zag <strong>Riverwalk</strong> canal drawn with <strong>Point-to-Point</strong> mode, complete with double-wide boardwalks, fences, lamps, benches, and bins.</em>
@@ -103,7 +104,7 @@
 - Handles steep/diagonal hillsides and 1-tile L-corner ridges cleanly with topological waterfall routing, keeps dry retaining banks above adjacent pool water heights, levels enclosed riverbed bumps and sunken divots safely, protects dry hillsides with cliff-rim checks, and highlights overflow/spillover areas with automatic camera centering before modifying outside land.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/JeremyRadosh/Water-Wizard/main/docs/media/waterfall-wizard.PNG" alt="Waterfall Construction popup configuring a 2-drop waterfall with Wider (+1 tile/side) pool width and Low naturalize" width="720">
+  <img src="https://raw.githubusercontent.com/JeremyRadosh/Landscape-Editor/main/docs/media/waterfall-wizard.PNG" alt="Waterfall Construction popup configuring a 2-drop waterfall with Wider (+1 tile/side) pool width and Low naturalize" width="720">
 </p>
 <p align="center">
   <em>The interactive <strong>Waterfall Construction</strong> popup previewing drop placement, <strong>Pool width</strong>, and <strong>Naturalize</strong> controls over highlighted terrain.</em>
@@ -120,29 +121,29 @@
 
 ## Beta Testing & Feedback
 
-Water Wizard is in active **public beta**. If you run into a layout edge case or have suggestions:
+Landscape Editor is in active **public beta**. If you run into a layout edge case or have suggestions:
 
-- Report bugs or feature requests on [**GitHub Issues**](https://github.com/JeremyRadosh/Water-Wizard/issues).
+- Report bugs or feature requests on [**GitHub Issues**](https://github.com/JeremyRadosh/Landscape-Editor/issues).
 - Helpful reports include a screenshot of the result, the Style/settings used, and (if possible) the `.park` save file.
 
 ---
 
 ## Repository, Development & Testing
 
-- **Branch versions:** `v0.9174` across `main`, `develop`, and `experimental`.
+- **Branch versions:** `v0.9199` across `main`, `develop`, and `experimental` (`Landscape Editor Tester v0.002`, `POIP v0.021`).
 - **Historical rollback:** `backups/river-waterfall-builder-v0.867.js` is preserved unchanged.
 - **Standalone companion tools:**
-  - [tools/poip/poip.js](https://github.com/JeremyRadosh/Water-Wizard/blob/main/tools/poip/poip.js) — `POIP` park object & map inspector.
-  - [tools/ww-tester/ww-tester.js](https://github.com/JeremyRadosh/Water-Wizard/blob/main/tools/ww-tester/ww-tester.js) — `Water Wizard Tester` for saving/replaying test cases and diagnostic logs.
+  - [tools/poip/poip.js](https://github.com/JeremyRadosh/Landscape-Editor/blob/main/tools/poip/poip.js) — `POIP` park object & map inspector.
+  - [tools/ww-tester/ww-tester.js](https://github.com/JeremyRadosh/Landscape-Editor/blob/main/tools/ww-tester/ww-tester.js) — `Landscape Editor Tester` for saving/replaying test cases and diagnostic logs.
 - **Documentation & policies:**
-  - [Product requirements](https://github.com/JeremyRadosh/Water-Wizard/blob/main/docs/REQUIREMENTS.md)
-  - [Development standards](https://github.com/JeremyRadosh/Water-Wizard/blob/main/docs/DEVELOPMENT_STANDARDS.md)
-  - [Branching and release policy](https://github.com/JeremyRadosh/Water-Wizard/blob/main/docs/BRANCHING_AND_RELEASE_POLICY.md)
-  - [Testing requirements](https://github.com/JeremyRadosh/Water-Wizard/blob/main/docs/TESTING_REQUIREMENTS.md)
-  - [Test harness and fixtures](https://github.com/JeremyRadosh/Water-Wizard/blob/main/tests/README.md)
-  - [Release history](https://github.com/JeremyRadosh/Water-Wizard/blob/main/CHANGELOG.md)
+  - [Product requirements](https://github.com/JeremyRadosh/Landscape-Editor/blob/main/docs/REQUIREMENTS.md)
+  - [Development standards](https://github.com/JeremyRadosh/Landscape-Editor/blob/main/docs/DEVELOPMENT_STANDARDS.md)
+  - [Branching and release policy](https://github.com/JeremyRadosh/Landscape-Editor/blob/main/docs/BRANCHING_AND_RELEASE_POLICY.md)
+  - [Testing requirements](https://github.com/JeremyRadosh/Landscape-Editor/blob/main/docs/TESTING_REQUIREMENTS.md)
+  - [Test harness and fixtures](https://github.com/JeremyRadosh/Landscape-Editor/blob/main/tests/README.md)
+  - [Release history](https://github.com/JeremyRadosh/Landscape-Editor/blob/main/CHANGELOG.md)
 
-`src/` contains plugin code; `tools/` contains developer utilities; `tests/` contains 53 offline regression harnesses, ESLint static analysis, `.park` fixtures, and accepted `TC04` baselines. Offline CI checks do not replace in-game OpenRCT2 acceptance.
+`src/` contains plugin code; `tools/` contains developer utilities; `tests/` contains 55 offline regression harnesses, ESLint static analysis, `.park` fixtures, and accepted `TC04` baselines. Offline CI checks do not replace in-game OpenRCT2 acceptance.
 
 ### Release Promotion Policy
 

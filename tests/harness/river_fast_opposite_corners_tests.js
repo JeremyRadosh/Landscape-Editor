@@ -3,7 +3,7 @@
 // formerly rejected two-opposite-corner shape from the v0.9099 user log.
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
-const source=fs.readFileSync('src/water-wizard.js','utf8');
+const source=fs.readFileSync('src/landscape-editor.js','utf8');
 function extract(from,to){
   const a=source.indexOf(from),b=source.indexOf(to,a+from.length);
   assert(a>=0&&b>a,'Missing production function: '+from);

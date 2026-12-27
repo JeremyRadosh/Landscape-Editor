@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const pluginPath = process.argv[2] || path.join(__dirname, '../../src/water-wizard.js');
+const pluginPath = process.argv[2] || path.join(__dirname, '../../src/landscape-editor.js');
 const source = fs.readFileSync(pluginPath, 'utf8');
 
 function createHarness(opts) {
@@ -311,7 +311,7 @@ function createHarness(opts) {
 // 2. Rocky Shore Rock terrain painting (riverbed, banks, Edge halo, water-join preservation, and missing-Rock guard)
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     h.ctx.setLandscapingOption('rockyShore', true);
     h.ctx.selectedRockyTrees = [];
     h.ctx.selectedRockyShrubs = [];
@@ -407,7 +407,7 @@ function createHarness(opts) {
 // 4. Trees-only and shrubs-only builds succeed silently; 0 of both shows friendly warning
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     h.ctx.setLandscapingOption('rockyShore', true);
     h.ctx.selectedRockyTrees = [];
     h.ctx.selectedRockyShrubs = [];
@@ -445,7 +445,7 @@ function createHarness(opts) {
 // 5. Full build (Rock terrain + trees + co-occupied shrubs) -> Undo River restores all tiles and removes all scenery
 {
     const h = createHarness({ disableClearanceChecks: true });
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const initial = h.snapshotSurfaces();
 
     h.ctx.setLandscapingOption('rockyShore', true);
@@ -512,7 +512,7 @@ function createHarness(opts) {
 {
     const sharedStore = {};
     const h1 = createHarness({ sharedStore });
-    h1.menuItems['Water Wizard']();
+    h1.menuItems['Landscape Editor']();
     h1.ctx.setLandscapingOption('rockyShore', true);
     h1.ctx.selectedRockyTrees = [];
     h1.ctx.selectedRockyShrubs = [];
@@ -525,7 +525,7 @@ function createHarness(opts) {
     h1.ctx.setTropicalTreeSlotColourV09140(0, 1, 21, 'rocky_shrubs');
 
     const h2 = createHarness({ sharedStore });
-    h2.menuItems['Water Wizard']();
+    h2.menuItems['Landscape Editor']();
     assert.equal(h2.ctx.landscapingOptions.rockyShore, true);
     assert.equal(h2.ctx.sceneryStyleDensities.rocky.trees, 'high');
     assert.equal(h2.ctx.sceneryStyleDensities.rocky.shrubs, 'low');
@@ -545,7 +545,7 @@ function createHarness(opts) {
         }
     };
     const hMig = createHarness({ sharedStore: legacyStore });
-    hMig.menuItems['Water Wizard']();
+    hMig.menuItems['Landscape Editor']();
     assert.equal(hMig.ctx.selectedRockyTrees[0].weight, 5);
     assert.equal(hMig.ctx.selectedRockyShrubs[0].weight, 1);
 }

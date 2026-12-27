@@ -5,7 +5,7 @@
 // plugin's river preparation, detection and wet-edge waterfall preview.
 // Offline simulation does not replace OpenRCT2 actions or visual inspection.
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const source=fs.readFileSync(process.argv[2]||'src/water-wizard.js','utf8');
+const source=fs.readFileSync(process.argv[2]||'src/landscape-editor.js','utf8');
 const fixture=JSON.parse(fs.readFileSync('tests/fixtures/cliff_baseline_surface_rle.json','utf8'));
 assert.equal(fixture.fromPark,'Flatland_test.park');
 const [width,height]=fixture.map,[x0,y0,x1,y1]=fixture.rect,n=(x1-x0+1)*(y1-y0+1);
@@ -40,7 +40,7 @@ const sandbox={map,network:{mode:'none'},
  ui:{getWindow(){return null;},showError(){}},registerPlugin(){},
  console:{log(...args){logs.push(args.join(' '));}}};
 vm.createContext(sandbox);
-new vm.Script(source,{filename:'src/water-wizard.js'}).runInContext(sandbox,{timeout:30000});
+new vm.Script(source,{filename:'src/landscape-editor.js'}).runInContext(sandbox,{timeout:30000});
 function run(cmd){return vm.runInContext(cmd,sandbox,{timeout:30000});}
 const cliffCases=[
  {name:'CLIFFTC01',points:[[84,39],[84,38],[84,37],[84,36],[83,36],[83,35],[83,34],[83,33],[83,32],[83,31],[83,30],[83,29],[82,29],[82,28],[83,28],[84,28],[84,27],[84,26],[84,25],[84,24],[83,23],[83,22],[83,21],[83,20],[83,19]],fromZ:176,toZ:112,edges:6},

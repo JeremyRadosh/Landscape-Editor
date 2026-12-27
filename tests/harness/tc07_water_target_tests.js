@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const src=fs.readFileSync('src/water-wizard.js','utf8');
+const src=fs.readFileSync('src/landscape-editor.js','utf8');
 new Function(src);
 const preflight=src.indexOf('WATERFALL WATER PREFLIGHT PASSED:');
 const mutate=src.indexOf('function terrainNext(n){');

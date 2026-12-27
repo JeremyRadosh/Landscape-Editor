@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
-const source=fs.readFileSync('src/water-wizard.js','utf8');
+const source=fs.readFileSync('src/landscape-editor.js','utf8');
 const begin=source.indexOf('function riverFindSandySurfaceIndexV09099()');
 const end=source.indexOf('function generateRiver(',begin);
 assert(begin>0&&end>begin,'real production sand-paint helper must exist');

@@ -1,11 +1,11 @@
-// Regression tests for clean end-user Water Wizard UI, single-park stencil removal,
-// and the standalone Water Wizard Tester companion plugin bridge (both direct & sharedStorage modes).
+// Regression tests for clean end-user Landscape Editor UI, single-park stencil removal,
+// and the standalone Landscape Editor Tester companion plugin bridge (both direct & sharedStorage modes).
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const wwPath = path.join(__dirname, '../../src/water-wizard.js');
+const wwPath = path.join(__dirname, '../../src/landscape-editor.js');
 const testerPath = path.join(__dirname, '../../tools/ww-tester/ww-tester.js');
 const wwSrc = fs.readFileSync(wwPath, 'utf8');
 const testerSrc = fs.readFileSync(testerPath, 'utf8');
@@ -149,18 +149,20 @@ function bootPlugin(src, env, sandboxExtras) {
 {
     const env = makeMockEnv({});
     const wwCtx = bootPlugin(wwSrc, env);
-    env.menuItems['Water Wizard']();
+    env.menuItems['Landscape Editor']();
     const riverWin = env.ui.getWindow('river-waterfall-builder');
     assert(riverWin, 'Water Wizard main window should open');
     assert.equal(riverWin.width, 340, 'Main window width should be compact 340px');
-    assert.equal(riverWin.height, 450, 'River tab height should be streamlined 450px after moving style editor to popup');
+    assert.equal(riverWin.height, 488, 'River tab height should be 488px with header + Bank + Edge + Style layout');
+    assert.equal(riverWin.title, 'Landscape Editor - Water Features');
+    assert.equal(riverWin.findWidget('riverTabTitleLabel').text, 'Water Features');
     assert.equal(riverWin.findWidget('statusLabel'), null, 'Main window must not render cramped statusLabel widget');
-    assert(Array.isArray(riverWin.tabs) && riverWin.tabs.length === 2, 'Main window must use 2 native OpenRCT2 tabs');
+    assert(Array.isArray(riverWin.tabs) && riverWin.tabs.length === 5, 'Main window must use 5 native OpenRCT2 tabs');
     for (const removed of ['Save Test Data', 'Load Test Data', 'Save Log']) {
         assert.equal(riverWin.widgets.filter(w => w.text === removed).length, 0,
             'End-user UI must not contain: ' + removed);
     }
-    for (const kept of ['Select River Path', 'Erase', 'Undo', 'Clear', 'Build River', 'Undo River', 'Auto-save settings', 'Save Now']) {
+    for (const kept of ['Select Path', 'Erase', 'Undo', 'Clear', 'Build River', 'Undo River', 'Auto-save settings', 'Save Now']) {
         assert.equal(riverWin.widgets.filter(w => w.text === kept).length, 1,
             'End-user UI must retain: ' + kept);
     }
@@ -168,11 +170,21 @@ function bootPlugin(src, env, sandboxExtras) {
         assert(w.y >= 43 && w.y + (w.height || 0) <= riverWin.height,
             'Widget must fit inside River tab panel: ' + (w.text || w.name || w.type));
     }
+    vm.runInContext('switchTab("terraform");', wwCtx);
+    const tfWin = env.ui.getWindow('river-waterfall-builder');
+    assert(tfWin === riverWin, 'Switching tabs must not close/reopen the window');
+    assert.equal(tfWin.tabIndex, 1, 'Terraforming tab index must be 1');
+    assert.equal(tfWin.title, 'Landscape Editor - Terrain');
+    vm.runInContext('switchTab("scenery");', wwCtx);
+    assert.equal(env.ui.getWindow('river-waterfall-builder').title, 'Landscape Editor - Scenery');
+    vm.runInContext('switchTab("styles");', wwCtx);
+    assert.equal(env.ui.getWindow('river-waterfall-builder').title, 'Landscape Editor - Styles');
     vm.runInContext('switchTab("info");', wwCtx);
     const infoWin = env.ui.getWindow('river-waterfall-builder');
     assert(infoWin === riverWin, 'Switching tabs must not close/reopen the window');
-    assert.equal(infoWin.tabIndex, 1, 'Info tab index must be 1');
-    assert.equal(infoWin.height, 293, 'Info tab height should resize cleanly to 293px');
+    assert.equal(infoWin.tabIndex, 4, 'Info tab index must be 4');
+    assert.equal(infoWin.title, 'Landscape Editor - Information');
+    assert.equal(infoWin.height, 309, 'Info tab height should resize cleanly to 309px');
     assert.equal(infoWin.widgets.filter(w => w.text === 'Save Now').length, 0,
         'Info tab must not render a Save button');
 }
@@ -211,9 +223,9 @@ for (const mode of ['direct', 'sharedStorage']) {
     }
 
     // Open Water Wizard Tester (while Water Wizard window is still CLOSED)
-    env.menuItems['Water Wizard Tester']();
+    env.menuItems['Landscape Editor Tester']();
     const testerWin = env.ui.getWindow('ww-tester-window');
-    assert(testerWin, 'Water Wizard Tester window should open');
+    assert(testerWin, 'Landscape Editor Tester window should open');
     const dropdown = testerWin.findWidget('wwTesterCaseDropdown');
     assert.deepEqual(Array.from(dropdown.items), ['Original Test Case'], 'Legacy test case must migrate automatically');
 
@@ -276,12 +288,12 @@ for (const mode of ['direct', 'sharedStorage']) {
     const env = makeMockEnv(sharedStore);
     const wwCtx = bootPlugin(wwSrc, env);
     const testerCtx = bootPlugin(testerSrc, env, { __waterWizardTestBridge: wwCtx.__waterWizardTestBridge });
-    env.menuItems['Water Wizard']();
-    env.menuItems['Water Wizard Tester']();
+    env.menuItems['Landscape Editor']();
+    env.menuItems['Landscape Editor Tester']();
 
-    // Select Grassy and create a custom style named "Grassy Spring" via real Save As path
+    // Select Grassy and create a custom style named "Grassy Spring" via real Styles tab Save As path
     vm.runInContext(
-        'riverSelectStyleByIdV09163("grassy"); riverOpenStyleEditorV09163(); riverSaveAsPendingNameV09163 = "Grassy Spring"; riverConfirmStyleSaveAsV09163();',
+        'riverSelectStyleByIdV09163("grassy"); riverOpenStyleEditorV09163(); riverSaveAsPendingNameV09163 = "Grassy Spring"; riverConfirmStyleSaveAsV09163(); riverSelectStyleByIdV09163(stylesTabSelectedIdV09191); switchTab("river");',
         wwCtx
     );
     const createdStyleId = vm.runInContext('activeStyleIdV09163', wwCtx);
@@ -328,4 +340,4 @@ for (const mode of ['direct', 'sharedStorage']) {
     void testerCtx;
 }
 
-console.log('PASS: clean end-user UI, stencil removal, and Water Wizard Tester bridge (direct + sharedStorage) verified');
+console.log('PASS: clean end-user UI, stencil removal, and Landscape Editor Tester bridge (direct + sharedStorage) verified');

@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const pluginPath = process.argv[2] || path.join(__dirname, '../../src/water-wizard.js');
+const pluginPath = process.argv[2] || path.join(__dirname, '../../src/landscape-editor.js');
 const source = fs.readFileSync(pluginPath, 'utf8');
 
 function createHarness(W, H, sharedStore) {
@@ -135,7 +135,7 @@ function createHarness(W, H, sharedStore) {
 const sharedStore = {};
 {
     const h = createHarness(80, 80, sharedStore);
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
     const dd = win.findWidget('drawModeDropdown');
     assert(dd, 'drawModeDropdown must exist in Build Waterway');
@@ -152,7 +152,7 @@ const sharedStore = {};
     assert.equal(h.ctx.riverDrawModeV09160, 'point');
 
     const h2 = createHarness(80, 80, sharedStore);
-    h2.menuItems['Water Wizard']();
+    h2.menuItems['Landscape Editor']();
     const win2 = h2.ui.getWindow('river-waterfall-builder');
     assert.equal(h2.ctx.riverDrawModeV09160, 'point', 'Point-to-Point mode must persist via UserPreferences');
     assert.equal(win2.findWidget('drawModeDropdown').selectedIndex, 1);
@@ -161,7 +161,7 @@ const sharedStore = {};
 // 2. Point-to-Point drawing: anchor, live hover preview, corner chaining, double-click finish
 {
     const h = createHarness(80, 80, {});
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
     win.findWidget('drawModeDropdown').onChange(1); // Point-to-Point
     win.findWidget('selectPathButton').onClick();
@@ -210,7 +210,7 @@ const sharedStore = {};
 // 3. Per-segment Undo removes only last clicked corner, and unfinished 1-point stub cleans up
 {
     const h = createHarness(80, 80, {});
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
     win.findWidget('drawModeDropdown').onChange(1);
     win.findWidget('selectPathButton').onClick();
@@ -246,9 +246,9 @@ const sharedStore = {};
 // 4. Riverwalk Point-to-Point respects Auto-straighten=Strong live hover preview
 {
     const h = createHarness(80, 80, {});
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
-    win.findWidget('landscapingTypeDropdown').onChange(3); // Riverwalk (defaults Strong)
+    win.findWidget('riverBankTypeDropdown').onChange(1); // Boardwalk -> Riverwalk (defaults Strong)
     win.findWidget('drawModeDropdown').onChange(1); // Point-to-Point
     win.findWidget('selectPathButton').onClick();
     const tool = h.getActiveTool();
@@ -270,7 +270,7 @@ const sharedStore = {};
 // 5. Point-to-Point works cleanly over Erase (un-erasing crossed tiles)
 {
     const h = createHarness(80, 80, {});
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
     win.findWidget('drawModeDropdown').onChange(1);
     win.findWidget('selectPathButton').onClick();

@@ -4,7 +4,7 @@ const {missingDocuments}=require('../../tools/check-main-promotion-docs.js');
 assert.deepEqual(missingDocuments([]),['README.md','CHANGELOG.md']);
 assert.deepEqual(missingDocuments(['README.md']),['CHANGELOG.md']);
 assert.deepEqual(missingDocuments(['CHANGELOG.md']),['README.md']);
-assert.deepEqual(missingDocuments(['src/water-wizard.js','README.md','CHANGELOG.md']),[]);
+assert.deepEqual(missingDocuments(['src/landscape-editor.js','README.md','CHANGELOG.md']),[]);
 assert.deepEqual(missingDocuments([' README.md ','CHANGELOG.md','docs/REQUIREMENTS.md']),[]);
 assert.deepEqual(missingDocuments(['docs/README.md','docs/CHANGELOG.md']),['README.md','CHANGELOG.md']);
 console.log('PASS: main-promotion documentation gate unit tests');

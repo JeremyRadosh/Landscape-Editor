@@ -4,7 +4,7 @@ This document collects **unresolved product/design decisions** that need discuss
 
 ## Waterfall geometry
 
-- How should Water Wizard connect upper and lower river mouths of unequal widths without moving either mouth?
+- How should Landscape Editor connect upper and lower river mouths of unequal widths without moving either mouth?
 - Which user controls should govern the number of drops, pool widths, and cascading versus pooled arrangements?
 - What constraints, if any, should apply to automatic waterfall churn and mist placement?
 

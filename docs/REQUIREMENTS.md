@@ -1,14 +1,14 @@
-# Water Wizard — Product Requirements
+# Landscape Editor — Product Requirements
 
 ## 1. Product Vision
 
-Water Wizard is an integrated OpenRCT2 landscape-construction plugin that enables users to create realistic rivers, waterfalls, and associated natural scenery, and to connect these features to existing bodies of water.
+Landscape Editor is an integrated OpenRCT2 landscape-construction plugin that enables users to create realistic rivers, waterfalls, and associated natural scenery, and to connect these features to existing bodies of water.
 
 The plugin automates complex terrain sculpting, water placement, and optional scenery construction while respecting the user's chosen geography, construction settings, and existing landscape.
 
-Water Wizard should produce natural-looking results across varied terrain configurations without requiring users to perform extensive manual terraforming.
+Landscape Editor should produce natural-looking results across varied terrain configurations without requiring users to perform extensive manual terraforming.
 
-**Guiding principle:** Water Wizard should adapt its construction to the landscape, rather than unnecessarily forcing the landscape to conform to a predefined design.
+**Guiding principle:** Landscape Editor should adapt its construction to the landscape, rather than unnecessarily forcing the landscape to conform to a predefined design.
 
 ## 2. Glossary of Terms
 
@@ -48,67 +48,67 @@ Water Wizard should produce natural-looking results across varied terrain config
 - **RWR-02a:** Users must be able to configure **Bed Width**, with a minimum of one tile.
 - **RWR-02b:** Users must be able to configure **Depth**, the vertical distance from original surrounding terrain to riverbed.
 - **RWR-02c:** *(Retired — river construction always includes water; Water Level ranges from one to the selected depth.)*
-- **RWR-02d:** Water Wizard must calculate and display **Total River Width**, including the riverbed and banks needed to transition to surrounding terrain.
+- **RWR-02d:** Landscape Editor must calculate and display **Total River Width**, including the riverbed and banks needed to transition to surrounding terrain.
 - **RWR-02e:** Users must be able to review and adjust construction settings until construction begins.
-- **RWR-02f:** Water Wizard should retain the user's most recently selected settings for subsequent construction operations.
+- **RWR-02f:** Landscape Editor should retain the user's most recently selected settings for subsequent construction operations.
 
 ### RWR-03 — Terrain Construction
 
 - **RWR-03a:** Riverbeds must be lowered to the configured depth and banks must transition naturally to surrounding terrain.
-- **RWR-03b:** Water Wizard must produce natural-looking slopes and waterfalls appropriate to the selected terrain style, including straight sections, bends, diagonals, and branches.
+- **RWR-03b:** Landscape Editor must produce natural-looking slopes and waterfalls appropriate to the selected terrain style, including straight sections, bends, diagonals, and branches.
 - **RWR-03c:** Construction must preserve surrounding terrain outside the intended construction area.
-- **RWR-03d:** Water Wizard must automatically remove isolated bumps, ridges, and similar terrain features entirely enclosed within the highlighted construction area, subject to protected-tile safeguards.
-- **RWR-03e:** When a river is constructed on a hill or ledge where a natural bank cannot form, Water Wizard must prompt the user to select:
+- **RWR-03d:** Landscape Editor must automatically remove isolated bumps, ridges, and similar terrain features entirely enclosed within the highlighted construction area, subject to protected-tile safeguards.
+- **RWR-03e:** When a river is constructed on a hill or ledge where a natural bank cannot form, Landscape Editor must prompt the user to select:
   - ◦ **Spillover:** Bring water to the edge of the hill or ledge, potentially creating an infinity-pool or waterfall effect.
   - ◦ **Preserve Land:** Preserve the existing terrain boundary and contain the water within it.
 
 ### RWR-04 — Water Continuity and Connections
 
-- **RWR-04a:** Water Wizard must generate continuous watercourses within each selected waterway, maintaining the selected water level and avoiding unintended gaps or interruptions.
-- **RWR-04b:** Water Wizard must support constructing multiple disconnected waterways in a single operation. Each disconnected selected area must be treated as an independent waterway; unselected terrain between them must not be automatically modified to connect them.
-- **RWR-04c:** Water Wizard must accommodate varying terrain elevations and existing landscape features, adapting construction to the surrounding landscape while producing natural-looking results.
-- **RWR-04d:** When connecting to any existing body of water, Water Wizard must preserve its water level and produce natural-looking transitions between riverbed, banks, and shoreline without unintended barriers, gaps, or abrupt terrain irregularities.
-- **RWR-04e:** Water Wizard must permit reshaping submerged terrain as necessary to create natural-looking waterway connections while preserving existing water levels.
-- **RWR-04f:** Where a water-level change requires a waterfall, Water Wizard must offer to construct one to create a natural-looking transition.
+- **RWR-04a:** Landscape Editor must generate continuous watercourses within each selected waterway, maintaining the selected water level and avoiding unintended gaps or interruptions.
+- **RWR-04b:** Landscape Editor must support constructing multiple disconnected waterways in a single operation. Each disconnected selected area must be treated as an independent waterway; unselected terrain between them must not be automatically modified to connect them.
+- **RWR-04c:** Landscape Editor must accommodate varying terrain elevations and existing landscape features, adapting construction to the surrounding landscape while producing natural-looking results.
+- **RWR-04d:** When connecting to any existing body of water, Landscape Editor must preserve its water level and produce natural-looking transitions between riverbed, banks, and shoreline without unintended barriers, gaps, or abrupt terrain irregularities.
+- **RWR-04e:** Landscape Editor must permit reshaping submerged terrain as necessary to create natural-looking waterway connections while preserving existing water levels.
+- **RWR-04f:** Where a water-level change requires a waterfall, Landscape Editor must offer to construct one to create a natural-looking transition.
 - **RWR-04g:** Connections must accommodate varied shoreline shapes, approach angles, bends, diagonals, and widths.
 
 ### RWR-05 — Construction Boundaries and Safeguards
 
-- **RWR-05a:** Water Wizard must support construction up to map edges and alongside existing slopes and cliffs.
+- **RWR-05a:** Landscape Editor must support construction up to map edges and alongside existing slopes and cliffs.
 - **RWR-05b:** All highlighted land within the proposed construction footprint must be owned by the park. Construction must be prevented if any highlighted tile is not owned, and the user must be informed of the affected area.
-- **RWR-05c:** Water Wizard must detect existing objects in the construction footprint and warn users of possible adverse effects before construction begins.
+- **RWR-05c:** Landscape Editor must detect existing objects in the construction footprint and warn users of possible adverse effects before construction begins.
   - ◦ Warnings must identify affected objects and potential consequences, such as removal, burial, or interference with operation.
   - ◦ Users must be able to cancel or proceed where construction is permitted.
 - **RWR-05d:** Construction must respect the selected area and protect terrain outside the intended footprint from unintended modification.
 
 ### RWR-06 — Construction Execution and Reliability
 
-- **RWR-06a:** Water Wizard must construct the selected river and waterfall geometry according to user selections and settings.
-- **RWR-06b:** Before construction, Water Wizard must validate the proposed operation and identify conditions that could prevent successful completion.
-- **RWR-06c:** If construction fails or cannot be completed, Water Wizard must clearly report the problem and avoid leaving the landscape in an inconsistent state.
+- **RWR-06a:** Landscape Editor must construct the selected river and waterfall geometry according to user selections and settings.
+- **RWR-06b:** Before construction, Landscape Editor must validate the proposed operation and identify conditions that could prevent successful completion.
+- **RWR-06c:** If construction fails or cannot be completed, Landscape Editor must clearly report the problem and avoid leaving the landscape in an inconsistent state.
 
 ### RWR-07 — Undo Construction
 
-- **RWR-07a:** Water Wizard must allow users to undo a completed construction operation, restoring affected terrain and water to their previous state.
+- **RWR-07a:** Landscape Editor must allow users to undo a completed construction operation, restoring affected terrain and water to their previous state.
 - **RWR-07b:** Undo should also restore affected scenery and other objects, returning the landscape as closely as possible to its original condition.
 - **RWR-07c:** Undo of completed construction must be distinct from undoing a pre-construction selection stroke.
 
 ### RWR-08 — Construction Progress and Feedback
 
-- **RWR-08a:** Water Wizard must provide clear feedback while construction is underway so users can understand progress.
-- **RWR-08b:** Water Wizard must indicate whether construction completed successfully or encountered problems.
+- **RWR-08a:** Landscape Editor must provide clear feedback while construction is underway so users can understand progress.
+- **RWR-08b:** Landscape Editor must indicate whether construction completed successfully or encountered problems.
 - **RWR-08c:** Warnings and errors must help users understand what happened.
 
 ### RWR-09 — Construction Performance
 
-- **RWR-09a:** Water Wizard must perform construction efficiently, including large and complex selections.
+- **RWR-09a:** Landscape Editor must perform construction efficiently, including large and complex selections.
 - **RWR-09b:** Construction should minimize unnecessary processing and maintain reasonable execution times as size and complexity increase.
-- **RWR-09c:** During lengthy operations, Water Wizard should periodically yield processing time so other game operations can continue wherever technically feasible.
-- **RWR-09d:** Before an operation expected to take significant time, Water Wizard must warn that construction may take a while.
+- **RWR-09c:** During lengthy operations, Landscape Editor should periodically yield processing time so other game operations can continue wherever technically feasible.
+- **RWR-09d:** Before an operation expected to take significant time, Landscape Editor must warn that construction may take a while.
 
 ### RWR-10 — Riverbank Styles
 
-- **RWR-10a:** Water Wizard must support selectable riverbank styles, including:
+- **RWR-10a:** Landscape Editor must support selectable riverbank styles, including:
   - ◦ **Gentle Slope:** Gradually sloping natural riverbanks.
   - ◦ **Cliffs:** Steep or vertical banks for dramatic terrain.
   - ◦ **Riverwalk:** Banks suitable for developed waterfronts.
@@ -117,7 +117,7 @@ Water Wizard should produce natural-looking results across varied terrain config
 
 ### RWR-11 — Waterfall Workflow
 
-- **RWR-11a:** Water Wizard must identify potential waterfalls during river construction and present each individually in a waterfall configuration pop-up.
+- **RWR-11a:** Landscape Editor must identify potential waterfalls during river construction and present each individually in a waterfall configuration pop-up.
 - **RWR-11b:** The pop-up must display the proposed waterfall layout and the number of waterfalls identified.
 - **RWR-11c:** Users must be able to adjust proposed waterfall steps using:
   - ◦ **Fewer:** Reduce the number of steps.
@@ -144,7 +144,7 @@ Water Wizard should produce natural-looking results across varied terrain config
 
 ### RWR-13 — Visual Effects and Landscaping
 
-- **RWR-13a:** Water Wizard must offer visual effects and optional landscaping that create natural-looking waterfall environments.
+- **RWR-13a:** Landscape Editor must offer visual effects and optional landscaping that create natural-looking waterfall environments.
 - **RWR-13b:** Supported waterfall visual effects should include:
   - ◦ **Falling Water:** Visible water descending between waterfall elevations.
   - ◦ **Waterfall Churn:** Turbulent, foaming water at waterfall drops.
@@ -165,21 +165,21 @@ Water Wizard should produce natural-looking results across varied terrain config
 
 ### RWR-14 — Landscape Styles and Object Selection
 
-- **RWR-14a:** Water Wizard must provide predefined landscape styles selectable for river and waterfall construction.
-- **RWR-14b:** Water Wizard must use available OpenRCT2 construction and decoration capabilities to achieve the selected landscape style, including:
+- **RWR-14a:** Landscape Editor must provide predefined landscape styles selectable for river and waterfall construction.
+- **RWR-14b:** Landscape Editor must use available OpenRCT2 construction and decoration capabilities to achieve the selected landscape style, including:
   - ◦ Scenery objects.
   - ◦ Ride track pieces.
   - ◦ Terrain surfaces and tile colors.
   - ◦ Other suitable objects and visual effects.
-- **RWR-14c:** Water Wizard will use Fidwell/DKSO objects when available.
-- **RWR-14d:** When preferred objects are unavailable, Water Wizard must select the best available alternatives.
-- **RWR-14e:** Water Wizard requires OpenRCT2's `disableSupportLimits` setting to be enabled and must automatically enable it if not already set.
+- **RWR-14c:** Landscape Editor will use Fidwell/DKSO objects when available.
+- **RWR-14d:** When preferred objects are unavailable, Landscape Editor must select the best available alternatives.
+- **RWR-14e:** Landscape Editor requires OpenRCT2's `disableSupportLimits` setting to be enabled and must automatically enable it if not already set.
 - **RWR-14f:** Users must be able to enable or disable optional landscaping independently of terrain and water construction.
 
 ### RWR-15 — Scenery Placement and Reliability
 
-- **RWR-15a:** Water Wizard must place scenery and decorative objects in accordance with the selected landscape style.
-- **RWR-15b:** If an object cannot be placed successfully, Water Wizard must:
+- **RWR-15a:** Landscape Editor must place scenery and decorative objects in accordance with the selected landscape style.
+- **RWR-15b:** If an object cannot be placed successfully, Landscape Editor must:
   - ◦ Attempt to use a suitable alternative when available.
   - ◦ Inform the user of any placement failures.
   - ◦ Allow the user to undo the construction operation.
@@ -187,12 +187,12 @@ Water Wizard should produce natural-looking results across varied terrain config
 
 ### RWR-16 — Unified User Interface
 
-- **RWR-16a:** Water Wizard must provide a consistent, integrated interface for river and waterfall construction.
+- **RWR-16a:** Landscape Editor must provide a consistent, integrated interface for river and waterfall construction.
 - **RWR-16b:** The main interface must provide access to:
   - ◦ River selection and construction settings.
   - ◦ Waterfall settings.
   - ◦ Construction controls and progress information.
-  - ◦ **About Water Wizard**, including version, release date, GitHub repository, author, and other relevant product information.
+  - ◦ **About Landscape Editor**, including version, release date, GitHub repository, author, and other relevant product information.
 - **RWR-16c:** Individual waterfalls must be configurable through their own pop-up windows, as specified in RWR-11.
 - **RWR-16d:** Moving between interface views must preserve selections, settings, and window positions.
 

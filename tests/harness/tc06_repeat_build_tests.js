@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const src = fs.readFileSync(path.join(__dirname, '../../src/water-wizard.js'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '../../src/landscape-editor.js'), 'utf8');
 assert.doesNotThrow(() => new Function(src));
 assert.match(src, /var PLUGIN_VERSION = "0\.9108"/);
 const first = src.indexOf('var rwbCompletedRouteProofV09093=null;');

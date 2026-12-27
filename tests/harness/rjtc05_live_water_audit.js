@@ -5,7 +5,7 @@
 // Observes post-build water vs terrain crests before any decorative churn.
 // Does NOT claim to reproduce native OpenRCT2 GameAction side effects.
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const src=fs.readFileSync(process.argv[2]||'src/water-wizard.js','utf8');
+const src=fs.readFileSync(process.argv[2]||'src/landscape-editor.js','utf8');
 const p=JSON.parse(fs.readFileSync(process.argv[3]||'tests/legacy-park-lab/replay_outputs/lake-baseline.json','utf8'));
 const fixture=JSON.parse(fs.readFileSync(process.argv[4]||'tests/fixtures/rjtc05_pool_hole.json','utf8'));
 const {width:w,height:h}=p;
@@ -44,7 +44,7 @@ const sandbox={map,cheats:{disableClearanceChecks:true,allowSpecialColourSchemes
  ui:{getWindow(){return null;},showError(){},tileSelection:{tiles:[],range:null}}
 };
 vm.createContext(sandbox);
-new vm.Script(src,{filename:'water-wizard.js'}).runInContext(sandbox,{timeout:30000});
+new vm.Script(src,{filename:'landscape-editor.js'}).runInContext(sandbox,{timeout:30000});
 function run(code){return vm.runInContext(code,sandbox,{timeout:120000});}
 for(const name of ['riverWorkUpdate','riverWorkAdvance','riverWorkAddLine','riverWorkClose',
  'riverWorkShow','riverWorkBeginStages','refreshWindow','dismissCompletedRiverPreview',

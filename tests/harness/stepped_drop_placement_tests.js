@@ -1,5 +1,5 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const s=fs.readFileSync('src/water-wizard.js','utf8');
+const s=fs.readFileSync('src/landscape-editor.js','utf8');
 new Function(s);
 const start=s.indexOf('    function candidateDropRows(steps){');
 const end=s.indexOf('    // Score exposed lateral edges',start);

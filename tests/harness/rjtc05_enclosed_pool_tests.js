@@ -4,7 +4,7 @@
 // four Z=288 water tiles. This tests the REAL production physical corner
 // decoder and pool-pocket planner, including forbidden/unsafe controls.
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const src=fs.readFileSync(process.argv[2]||'src/water-wizard.js','utf8');
+const src=fs.readFileSync(process.argv[2]||'src/landscape-editor.js','utf8');
 function section(start,end){
  const a=src.indexOf(start),b=src.indexOf(end,a+start.length);
  assert.ok(a>=0&&b>a,'missing production helper '+start);
