@@ -27817,7 +27817,7 @@ function spRefreshWindowWidgetsV09191(win, modalLocked) {
     if (prevLbl) prevLbl.text = spFormatStyleSummaryV09191(actStyle);
     var paintSurfChk = win.findWidget("spPaintSurfaceCheckbox");
     if (paintSurfChk) {
-        paintSurfChk.isChecked = !!spPaintSurfaceEnabledV09191;
+        paintSurfChk.isChecked = !spPaintSurfaceEnabledV09191;
         paintSurfChk.isDisabled = busy;
     }
     var skipSteepChk = win.findWidget("spSkipSteepCheckbox");
@@ -27925,11 +27925,11 @@ function buildSceneryPaintTabWidgetsV09191() {
         },
         {
             type: "checkbox", name: "spPaintSurfaceCheckbox", x: 16, y: 204, width: 306, height: 15,
-            text: "Paint Ground & Walls (uncheck to leave as-is)",
-            isChecked: !!spPaintSurfaceEnabledV09191, isDisabled: busy,
-            tooltip: "Apply the chosen Natural style's ground and wall textures when painting scenery",
+            text: "Scenery only (leave terrain as-is)",
+            isChecked: !spPaintSurfaceEnabledV09191, isDisabled: busy,
+            tooltip: "Check to place scenery only without changing existing ground or wall textures",
             onChange: function (checked) {
-                spPaintSurfaceEnabledV09191 = !!checked;
+                spPaintSurfaceEnabledV09191 = !checked;
                 maybeAutoSaveUserSettings();
                 refreshWindow();
             }

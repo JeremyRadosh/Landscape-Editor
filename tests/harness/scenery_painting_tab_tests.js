@@ -341,7 +341,7 @@ function createHarness(opts) {
     h.win.findWidget('spApplyButton').onClick();
     assert(h.placedActions.length > 0, 'Apply places Rocky Shore scenery');
     assert.equal(h.ui.tileSelection.tiles.length, 9, 'Apply must keep tile selection highlighted until Done');
-    assert.equal(h.surf(15, 15).surfaceStyle, 4, 'Apply paints Rock (4) ground when Paint Ground & Walls is checked');
+    assert.equal(h.surf(15, 15).surfaceStyle, 4, 'Apply paints Rock (4) ground when Scenery only is unchecked');
     assert.equal(h.surf(15, 15).edgeStyle, 1, 'Apply paints Brick (1) wall from Rocky Shore style');
     assert.equal(h.surf(14, 15).surfaceStyle, 0, 'Protected footpath tile remains untouched');
     assert.equal(h.grid.get('16,15').elements.length, 1, 'Steep cliff tile (slope & 16) skipped when Skip steep checked');
@@ -352,13 +352,13 @@ function createHarness(opts) {
     assert.equal(h.surf(15, 15).edgeStyle, 0, 'Undo restores original edgeStyle');
     assert.equal(h.grid.get('15,15').elements.length, 1, 'Undo removes placed scenery');
 
-    // Uncheck Paint Ground & Walls -> tiles keep surfaceStyle=2 / edgeStyle=2 as-is while still placing scenery!
+    // Check Scenery only (leave terrain as-is) -> tiles keep surfaceStyle=2 / edgeStyle=2 as-is while still placing scenery!
     h.surf(15, 15).surfaceStyle = 2;
     h.surf(15, 15).edgeStyle = 2;
-    h.win.findWidget('spPaintSurfaceCheckbox').onChange(false);
+    h.win.findWidget('spPaintSurfaceCheckbox').onChange(true);
     h.win.findWidget('spApplyButton').onClick();
-    assert.equal(h.surf(15, 15).surfaceStyle, 2, 'Unchecked Paint Ground & Walls leaves surfaceStyle as-is');
-    assert.equal(h.surf(15, 15).edgeStyle, 2, 'Unchecked Paint Ground & Walls leaves edgeStyle as-is');
+    assert.equal(h.surf(15, 15).surfaceStyle, 2, 'Checked Scenery only leaves surfaceStyle as-is');
+    assert.equal(h.surf(15, 15).edgeStyle, 2, 'Checked Scenery only leaves edgeStyle as-is');
     assert(h.placedActions.length > 0);
 
     // Done clears highlight while keeping Undo available
@@ -425,14 +425,14 @@ function createHarness(opts) {
     assert(cmIdx >= 0, 'Custom Natural style appears in Scenery Painting');
     h.win.findWidget('spStyleDropdown').onChange(cmIdx);
     h.win.findWidget('spWidthSpinner').onIncrement(); // 4
-    h.win.findWidget('spPaintSurfaceCheckbox').onChange(false);
+    h.win.findWidget('spPaintSurfaceCheckbox').onChange(true);
     h.win.findWidget('spSkipSteepCheckbox').onChange(false);
 
     // Reload -> verifies spBrushWidth, spStyleId, spPaintSurfaceEnabled, spSkipSteep persisted
     const h2 = createHarness({ sharedStore });
     h2.win.tabIndex = 2;
     assert.equal(h2.win.findWidget('spWidthSpinner').text, '4');
-    assert.equal(h2.win.findWidget('spPaintSurfaceCheckbox').isChecked, false);
+    assert.equal(h2.win.findWidget('spPaintSurfaceCheckbox').isChecked, true);
     assert.equal(h2.win.findWidget('spSkipSteepCheckbox').isChecked, false);
     assert.equal(h2.ctx.spGetActiveStyleV09191().name, 'Custom Meadow');
 
