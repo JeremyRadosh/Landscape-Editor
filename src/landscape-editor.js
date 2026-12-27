@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9201 (Allow tight multi-drop waterfall Naturalize, prune detached drop islands, add tight-cliff Naturalize notice).
+// Landscape Editor — experimental v0.9202 (Support 1-row drop-off waterfall Naturalize by protruding interior tiles at upper water level).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9201";
+var PLUGIN_VERSION = "0.9202";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -6949,7 +6949,7 @@ function waterfallApplyNaturalizeV09136(candidate, plan, setting) {
     var upperLong = g.upperMouth.long, lowerLong = g.lowerMouth.long;
     var sign = lowerLong >= upperLong ? 1 : -1;
     var innerRows = Math.abs(lowerLong - upperLong) - 1;
-    if (innerRows < 2) return plan;
+    if (innerRows < 1) return plan;
 
     var maxShift = natMode === 'high' ? 2 : 1;
     var steps = plan.steps;
@@ -7045,6 +7045,249 @@ function waterfallApplyNaturalizeV09136(candidate, plan, setting) {
     rngState = ((rngState ^ (rngState >>> 16)) * 2246822507) >>> 0;
     if (rngState === 0) rngState = 1337;
     nextRand(); nextRand(); nextRand(); nextRand();
+
+    // 1-row drop-off naturalize (innerRows === 1, single drop, width >= 3):
+    // Supports varied multi-group protrusions across the width (Low: depth 1, High: depth 1 or 2).
+    // Depth-1 protrudes dry strip tiles (r=1) at upper water level; Depth-2 (High only) also raises
+    // existing lower-river tiles (r=2) to upper water level when r=3 and flanking r=2 are lower water.
+    if (innerRows === 1) {
+        if (steps !== 1 || dropCols[1].length < 3) return plan;
+        var oneCols = dropCols[1], oneW = oneCols.length;
+        var oneFromZ = stageWaterZ[0], oneToZ = stageWaterZ[1];
+        var oneAuth = typeof waterfallGetWaterCorridor === 'function' ? waterfallGetWaterCorridor() : null;
+        var oneUpEdge = axis === 'x' ? (sign > 0 ? 0 : 2) : (sign > 0 ? 3 : 1);
+        var oneElig1 = new Array(oneW);
+        var oneElig2 = new Array(oneW);
+        var oci, ocol, opt;
+        for (oci = 0; oci < oneW; oci++) {
+            oneElig1[oci] = false;
+            oneElig2[oci] = false;
+            if (oci === 0 || oci === oneW - 1) continue;
+            ocol = oneCols[oci];
+            opt = grid['1,' + ocol];
+            if (!opt) continue;
+            var oUpXY = toXY(0, ocol), oUpSf = getSurface(oUpXY.x, oUpXY.y);
+            if (!oUpSf || oUpSf.waterHeight !== oneFromZ) continue;
+            var oDnXY = toXY(2, ocol), oDnSf = getSurface(oDnXY.x, oDnXY.y);
+            if (!oDnSf || oDnSf.waterHeight !== oneToZ || !riverIsOwnedSurface(oDnSf)) continue;
+            if (oneAuth && !oneAuth[key(oDnXY.x, oDnXY.y)]) continue;
+            // Verify all non-downstream neighbors contain upper water oneFromZ (downstream oDnXY receives the waterfall wall).
+            var oFlankOk = true;
+            for (var ofd = 0; ofd < 4; ofd++) {
+                var onx0 = opt.x + dirs[ofd][0], ony0 = opt.y + dirs[ofd][1];
+                if (onx0 === oDnXY.x && ony0 === oDnXY.y) continue;
+                if (tileSet[key(onx0, ony0)]) continue;
+                var onsf0 = getSurface(onx0, ony0);
+                if (!onsf0) { oFlankOk = false; break; }
+                if (onsf0.waterHeight > 0) {
+                    if (onsf0.waterHeight < oneFromZ) { oFlankOk = false; break; }
+                    continue;
+                }
+                var oc0 = neighborSharedCorners[ofd];
+                var ohA = rwbWJCorner(onsf0.baseHeight, onsf0.slope, oc0[0]) * TERRAIN_BASE_STEP_Z;
+                var ohB = rwbWJCorner(onsf0.baseHeight, onsf0.slope, oc0[1]) * TERRAIN_BASE_STEP_Z;
+                if (Math.min(ohA, ohB) < oneFromZ) { oFlankOk = false; break; }
+            }
+            if (!oFlankOk) continue;
+            oneElig1[oci] = true;
+            if (maxShift >= 2) {
+                var oDnTile = (typeof map !== 'undefined' && map && typeof map.getTile === 'function') ? map.getTile(oDnXY.x, oDnXY.y) : null;
+                var oDn2XY = toXY(3, ocol), oDn2Sf = getSurface(oDn2XY.x, oDn2XY.y);
+                var oL2XY = toXY(2, ocol - 1), oL2Sf = getSurface(oL2XY.x, oL2XY.y);
+                var oR2XY = toXY(2, ocol + 1), oR2Sf = getSurface(oR2XY.x, oR2XY.y);
+                if (oDnTile && oDnTile.numElements === 1 &&
+                    oDn2Sf && oDn2Sf.waterHeight === oneToZ && riverIsOwnedSurface(oDn2Sf) &&
+                    (!oneAuth || oneAuth[key(oDn2XY.x, oDn2XY.y)]) &&
+                    oL2Sf && oL2Sf.waterHeight === oneToZ && riverIsOwnedSurface(oL2Sf) &&
+                    (!oneAuth || oneAuth[key(oL2XY.x, oL2XY.y)]) &&
+                    oR2Sf && oR2Sf.waterHeight === oneToZ && riverIsOwnedSurface(oR2Sf) &&
+                    (!oneAuth || oneAuth[key(oR2XY.x, oR2XY.y)])) {
+                    oneElig2[oci] = true;
+                }
+            }
+        }
+        var oneInterior = oneW - 2;
+        var oneGroupBudget = maxShift === 1
+            ? Math.max(1, Math.floor(oneInterior / 4))
+            : Math.max(1, Math.floor(oneInterior / 3));
+        var oneMaxMoved = maxShift === 1
+            ? Math.max(1, Math.min(oneInterior, Math.floor(oneInterior * 0.45)))
+            : Math.max(1, Math.min(oneInterior, Math.floor(oneInterior * 0.60)));
+        if (oneInterior >= 3 && oneMaxMoved >= oneInterior) oneMaxMoved = oneInterior - 1;
+        var oneDepth = new Array(oneW);
+        for (oci = 0; oci < oneW; oci++) oneDepth[oci] = 0;
+        var oneMoved = 0, onePlacedGroups = 0;
+
+        function onePickGroupSize(rem) {
+            var maxSz = Math.min(3, oneInterior, rem);
+            if (oneInterior >= 3 && maxSz >= oneInterior) maxSz = Math.min(maxSz, oneInterior - 1);
+            if (maxSz <= 1) return 1;
+            var rVal = nextRand();
+            if (maxSz === 2) return rVal < 0.45 ? 1 : 2;
+            return rVal < 0.25 ? 1 : (rVal < 0.70 ? 2 : 3);
+        }
+        function oneFindStarts(sz, dep) {
+            var eligArr = dep === 2 ? oneElig2 : oneElig1;
+            var outStarts = [];
+            for (var stI = 1; stI <= oneW - 1 - sz; stI++) {
+                if (stI > 1 && oneDepth[stI - 1] !== 0) continue;
+                if (stI + sz < oneW - 1 && oneDepth[stI + sz] !== 0) continue;
+                var allGood = true;
+                for (var kI = 0; kI < sz; kI++) {
+                    if (oneDepth[stI + kI] !== 0 || !eligArr[stI + kI]) { allGood = false; break; }
+                }
+                if (allGood) outStarts.push(stI);
+            }
+            return outStarts;
+        }
+        for (var ogi = 0; ogi < oneGroupBudget && oneMoved < oneMaxMoved; ogi++) {
+            var wantSz = onePickGroupSize(oneMaxMoved - oneMoved);
+            var depPrefs = (maxShift >= 2)
+                ? (onePlacedGroups === 0 ? (nextRand() < 0.65 ? [2, 1] : [1, 2]) : (nextRand() < 0.40 ? [2, 1] : [1, 2]))
+                : [1];
+            var groupPlaced = false;
+            for (var dpi = 0; dpi < depPrefs.length && !groupPlaced; dpi++) {
+                var tryDep = depPrefs[dpi];
+                for (var trySz = wantSz; trySz >= 1 && !groupPlaced; trySz--) {
+                    var cStarts = oneFindStarts(trySz, tryDep);
+                    if (cStarts.length) {
+                        var pickSt = cStarts[Math.floor(nextRand() * cStarts.length)];
+                        for (var pk = 0; pk < trySz; pk++) oneDepth[pickSt + pk] = tryDep;
+                        oneMoved += trySz;
+                        onePlacedGroups++;
+                        groupPlaced = true;
+                    }
+                }
+            }
+            if (!groupPlaced) break;
+        }
+        if (oneMoved === 0) return plan;
+
+        var oneUpperSet = {};
+        var oneZone = {};
+        var oneApproach = [];
+        var oneDropRowFaces = [];
+        var oneFaceByKey = {};
+        var oneStageFaces = [];
+        var oneTotalEdges = 0;
+
+        function addStageFaceEdge(fx, fy, ed) {
+            var fk = key(fx, fy);
+            if (!oneFaceByKey[fk]) {
+                oneFaceByKey[fk] = { x: fx, y: fy, edges: [ed], edge: ed };
+                oneStageFaces.push(oneFaceByKey[fk]);
+                oneTotalEdges++;
+            } else if (oneFaceByKey[fk].edges.indexOf(ed) < 0) {
+                oneFaceByKey[fk].edges.push(ed);
+                oneTotalEdges++;
+            }
+            oneZone[fk] = 1;
+        }
+
+        for (oci = 0; oci < oneW; oci++) {
+            if (oneDepth[oci] <= 0) continue;
+            ocol = oneCols[oci];
+            opt = grid['1,' + ocol];
+            var k1 = key(opt.x, opt.y);
+            oneUpperSet[k1] = true;
+            oneZone[k1] = 0;
+            oneApproach.push({ x: opt.x, y: opt.y });
+            if (oneDepth[oci] >= 2) {
+                var p2 = toXY(2, ocol);
+                var k2 = key(p2.x, p2.y);
+                oneUpperSet[k2] = true;
+                oneZone[k2] = 0;
+                oneApproach.push({ x: p2.x, y: p2.y, allowExistingLowerWater: true });
+            }
+        }
+
+        // Non-protruding r=1 tiles: drop row tiles facing upper river (r=0) and any adjacent protruding r=1 tiles.
+        for (oci = 0; oci < oneW; oci++) {
+            if (oneDepth[oci] > 0) continue;
+            ocol = oneCols[oci];
+            opt = grid['1,' + ocol];
+            var oHit = [];
+            for (d = 0; d < 4; d++) {
+                var onx = opt.x + dirs[d][0], ony = opt.y + dirs[d][1], onid = key(onx, ony);
+                if (oneUpperSet[onid]) {
+                    oHit.push(edges[d]);
+                } else if (!tileSet[onid]) {
+                    var osf = getSurface(onx, ony);
+                    if (osf && osf.waterHeight === oneFromZ) oHit.push(edges[d]);
+                }
+            }
+            if (!oHit.length) return plan;
+            var oFace = { x: opt.x, y: opt.y, edges: oHit, edge: oHit[0] };
+            oneDropRowFaces.push(oFace);
+            oneFaceByKey[key(opt.x, opt.y)] = oFace;
+            oneStageFaces.push(oFace);
+            oneZone[key(opt.x, opt.y)] = 1;
+            oneTotalEdges += oHit.length;
+        }
+
+        // Receiving lower-river faces for protruding columns (front edges at r=2 or r=3, plus side edges at r=2 for depth-2).
+        for (oci = 0; oci < oneW; oci++) {
+            if (oneDepth[oci] <= 0) continue;
+            ocol = oneCols[oci];
+            var frontR = oneDepth[oci] + 1;
+            var fXY = toXY(frontR, ocol);
+            addStageFaceEdge(fXY.x, fXY.y, oneUpEdge);
+            if (oneDepth[oci] >= 2) {
+                var p2c = toXY(2, ocol);
+                for (var sd2 = 0; sd2 < 4; sd2++) {
+                    var snx = p2c.x + dirs[sd2][0], sny = p2c.y + dirs[sd2][1], snk = key(snx, sny);
+                    if (oneUpperSet[snk] || tileSet[snk]) continue;
+                    // Neighbor at (snx, sny) is existing lower river water; its edge facing p2c is the opposite of sd2.
+                    var backEdge = edges[sd2] === 0 ? 2 : (edges[sd2] === 2 ? 0 : (edges[sd2] === 1 ? 3 : 1));
+                    addStageFaceEdge(snx, sny, backEdge);
+                }
+            }
+        }
+
+        if (!oneDropRowFaces.length || !oneApproach.length) return plan;
+        var oneRows = [
+            { index: 0, type: 'approach', stageIndex: 0, tiles: oneApproach, waterZ: oneFromZ },
+            { index: 1, type: 'drop', stageIndex: 0, tiles: oneDropRowFaces, fromZ: oneFromZ, toZ: oneToZ }
+        ];
+        var oneStages = [{
+            type: 'drop', index: 1, tiles: oneStageFaces, width: oneStageFaces.length,
+            fromZ: oneFromZ, toZ: oneToZ, heightLevels: (oneFromZ - oneToZ) / TERRAIN_BASE_STEP_Z
+        }];
+        var oneAllTiles = oneApproach.concat(oneDropRowFaces);
+        return {
+            valid: true,
+            routed: true,
+            topology: true,
+            topologyZone: oneZone,
+            topologyWater: [oneFromZ - waterOffset, oneToZ - waterOffset],
+            naturalized: true,
+            naturalizeMode: natMode,
+            naturalizeMovedCols: oneMoved,
+            naturalizeSummary: 'WATERFALL NATURALIZE (' + natMode + ', 1-row): protruded ' +
+                oneMoved + ' column(s) in ' + onePlacedGroups + ' group(s); falling edges=' + oneTotalEdges + '.',
+            directWet: false,
+            shoreAnchored: false,
+            heightLevels: plan.heightLevels,
+            span: plan.span,
+            steps: 1,
+            maxSteps: plan.maxSteps,
+            poolCount: 0,
+            poolDepths: [],
+            poolExtra: plan.poolExtra,
+            overlapWidth: plan.overlapWidth,
+            firstDropRow: 1,
+            dropRows: [1],
+            rows: oneRows,
+            stages: oneStages,
+            dropTiles: oneStageFaces,
+            poolTiles: [],
+            approachTiles: oneApproach,
+            allTiles: oneAllTiles,
+            warnings: (plan.warnings || []).slice(),
+            cliffPruned: plan.cliffPruned || 0,
+            overhangTrimmed: plan.overhangTrimmed || 0
+        };
+    }
 
     var chosenPos = new Array(steps + 1);
     var totalMoved = 0;
@@ -7944,8 +8187,32 @@ function waterfallWizardUndo(){
                 log('UNDO SURFACE EXCEPTION '+snap.x+','+snap.y+': '+e);
             }
         }
+        if(typeof riverActiveBuildUndoV09146!=='undefined'&&riverActiveBuildUndoV09146&&
+           Array.isArray(riverActiveBuildUndoV09146.churnTracks)&&churnList.length){
+            var removedTrackCounts={};
+            for(var rci=0;rci<churnList.length;rci++){
+                var rct=churnList[rci];
+                var rck=rct.tx+','+rct.ty+':'+rct.z+':'+rct.direction+':'+rct.trackType+':'+rct.rideId;
+                removedTrackCounts[rck]=(removedTrackCounts[rck]||0)+1;
+            }
+            var keptChurn=[];
+            for(var kci=0;kci<riverActiveBuildUndoV09146.churnTracks.length;kci++){
+                var kct=riverActiveBuildUndoV09146.churnTracks[kci];
+                var kck=kct.tx+','+kct.ty+':'+kct.z+':'+kct.direction+':'+kct.trackType+':'+kct.rideId;
+                if(removedTrackCounts[kck]>0){
+                    removedTrackCounts[kck]--;
+                }else{
+                    keptChurn.push(kct);
+                }
+            }
+            riverActiveBuildUndoV09146.churnTracks=keptChurn;
+        }
         st.state='pending';
         st.churnPending=false;
+        var prevNatSeed=(typeof st.naturalizeSeed==='number'&&st.naturalizeSeed>0)?st.naturalizeSeed:1337;
+        var nextNatSeed=(((prevNatSeed+0x9e3779b9)^(Date.now()>>>0))>>>0)||1337;
+        if(nextNatSeed===prevNatSeed)nextNatSeed=((prevNatSeed+0x9e3779b9)>>>0)||1337;
+        st.naturalizeSeed=nextNatSeed;
         c.builtTilesV09141=null;
         c.undoRecordV09142=null;
         c.stepPlan=null;
@@ -9990,7 +10257,8 @@ function waterfallWizardBuildCore(perf){
             seen[id]=true;
             if(!authorized[id]){errors.push('UNSELECTED tile '+id+' outside river footprint; construction blocked');continue;}
             var tile=map.getTile(pt.x,pt.y),surface=getSurface(pt.x,pt.y);
-            if(!tile||tile.numElements!==1||!surface||surface.waterHeight>0){errors.push('Occupied or wet tile '+id);continue;}
+            var allowWetLower=!!(pt.allowExistingLowerWater&&p.stages&&p.stages[0]&&surface&&surface.waterHeight===p.stages[0].toZ);
+            if(!tile||tile.numElements!==1||!surface||(surface.waterHeight>0&&!allowWetLower)){errors.push('Occupied or wet tile '+id);continue;}
             var targetBase=worldZToBaseHeight(waterZ-waterLevel*WATER_SURFACE_STEP_Z);
             if(!isFinite(targetBase)||targetBase!==Math.floor(targetBase)||targetBase<2||targetBase>254){
                 errors.push('Unsafe target base height '+targetBase+' at '+id);continue;
@@ -10000,7 +10268,7 @@ function waterfallWizardBuildCore(perf){
             }
             changed.push({x:pt.x,y:pt.y,surface:surface,oldBase:surface.baseHeight,oldSlope:surface.slope,
                 oldWater:surface.waterHeight,newBase:targetBase,unblendedBase:targetBase,newWater:waterZ,
-                rowType:row.type,stageIndex:row.stageIndex});
+                rowType:row.type,stageIndex:row.stageIndex,allowExistingLowerWater:allowWetLower});
         }
     }
     if(errors.length===0){
@@ -10162,7 +10430,7 @@ function waterfallWizardBuildCore(perf){
                 var w=changed[wi];
                 if(w.newWater!==0&&!isValidWaterWorldZ(w.newWater))
                     invalidWater.push(w.x+','+w.y+'='+w.newWater);
-                if(w.oldWater>0 && w.oldWater!==w.newWater)
+                if(w.oldWater>0 && w.oldWater!==w.newWater && !w.allowExistingLowerWater)
                     invalidWater.push(w.x+','+w.y+' would change existing water '+
                         w.oldWater+' -> '+w.newWater);
             }
@@ -16025,7 +16293,12 @@ function riverUndoBuildAtIndexV09147(idx, keepPickerOpen) {
     function hasTrackAt(tr) {
         var els = tileElementsList(getTileEl(tr.tx, tr.ty));
         for (var i = 0; i < els.length; i++) {
-            if (els[i].type === 'track' && els[i].ride === tr.rideId && els[i].trackType === tr.trackType) return true;
+            var el = els[i];
+            if (el.type !== 'track' || el.ride !== tr.rideId || el.trackType !== tr.trackType) continue;
+            if (typeof el.direction === 'number' && typeof tr.direction === 'number' && el.direction !== tr.direction) continue;
+            var bz = typeof el.baseZ === 'number' ? el.baseZ : (typeof el.baseHeight === 'number' ? el.baseHeight * TERRAIN_BASE_STEP_Z : tr.z);
+            if (typeof tr.z === 'number' && bz !== tr.z) continue;
+            return true;
         }
         return false;
     }
