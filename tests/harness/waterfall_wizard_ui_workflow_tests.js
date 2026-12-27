@@ -13,7 +13,7 @@ assert(!source.includes('waterfallPreviewMode'));
 assert(!source.includes('Build waterfall & next'));
 assert(!source.includes("'Ready to build'"));
 assert(source.includes('The highlighted area is too small to contain the river.'));
-assert(source.includes('Should the Water Wizard allow water spillover?'));
+assert(source.includes('Should Landscape Editor allow water spillover?'));
 assert(!source.includes("text:'Preserve land / Skip'"));
 assert(!source.includes("text:'Cancel river build'"));
 assert(source.includes("width:428,height:145,colours:[9,9,9]"));

@@ -207,7 +207,7 @@ function createHarness(opts) {
 // Test 1: Open ground shows no overwrite prompt; UI has no toggle
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const mainWin = h.ui.getWindow('river-waterfall-builder');
     assert.equal(mainWin.widgets.filter(w => /overwrite/i.test(w.text || '')).length, 0,
         'Main window must stay free of any extra overwrite toggle');
@@ -228,7 +228,7 @@ function createHarness(opts) {
 // Test 2: Conflict highlight + Cancel + [X] + Continue across bed/bank/Edge + hard obstacle protection + Undo River restore
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     h.ctx.riverWidth = 2;
     h.ctx.riverDepth = 2;
     h.ctx.waterLevel = 1;
@@ -372,7 +372,7 @@ function createHarness(opts) {
     const h = createHarness({
         heightAt: (x, y) => (y <= 15 ? 20 : 12)
     });
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     h.ctx.riverWidth = 2;
     h.ctx.riverDepth = 3;
     h.ctx.waterLevel = 2;
@@ -407,7 +407,7 @@ function createHarness(opts) {
         // allBanks.length === 0 triggers bank-slope spillover wizard cleanly!
         heightAt: (x, y) => (y === 14 && x >= 10 && x <= 20 ? 20 : (y === 14 && x > 20 ? 14 : 16))
     });
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     h.ctx.riverWidth = 1;
     h.ctx.riverDepth = 3;
     h.ctx.waterLevel = 2;
