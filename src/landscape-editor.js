@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9202 (Support 1-row drop-off waterfall Naturalize by protruding interior tiles at upper water level).
+// Landscape Editor — experimental v0.9203 (Styles tab cleanup: Style label, custom-only 25-char Name, top Tree/Shrub Density, separate Trees & Shrubs groupboxes, bottom Delete button).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9202";
+var PLUGIN_VERSION = "0.9203";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -226,16 +226,16 @@ function getTreeStyleMetaV09141(mode) {
     var styleLower = styleName.toLowerCase();
     return {
         mode: entry.mode,
-        pickerTitle: styleName + (isShrub ? " Shrubs & Rocks" : " Trees"),
+        pickerTitle: styleName + (isShrub ? " Shrubs & Flowers" : " Trees"),
         slotPrefix: styleName + (isShrub ? " shrub" : " tree"),
         logPrefix: styleName + (isShrub ? " shrubs" : " trees"),
         diagPrefix: entry.diagPrefix,
         noTreesTitle: "No " + styleName + " Scenery Selected",
         noTreesStatus: silent ? "" : ("No " + styleLower + " trees or shrubs selected; " + styleLower + " shore built without scenery."),
         noTreesBody: silent ? "" : (styleName + " shore was built without trees or shrubs. Open the Styles tab to choose objects."),
-        emptyAvailStatus: isShrub ? "No shrub or rock objects are loaded in this park." : "No tree objects are loaded in this park.",
-        confirmClearTitle: "Clear Selected " + (isShrub ? "Shrubs & Rocks" : (styleName + " Trees")),
-        confirmClearBody: "Are you sure you want to clear all selected " + styleName + (isShrub ? " shrubs & rocks?" : " trees?"),
+        emptyAvailStatus: isShrub ? "No shrub or flower objects are loaded in this park." : "No tree objects are loaded in this park.",
+        confirmClearTitle: "Clear Selected " + (isShrub ? "Shrubs & Flowers" : (styleName + " Trees")),
+        confirmClearBody: "Are you sure you want to clear all selected " + styleName + (isShrub ? " shrubs & flowers?" : " trees?"),
         confirmClearButton: isShrub ? "Clear Shrubs" : "Clear Trees"
     };
 }
@@ -8506,8 +8506,7 @@ function waterfallPreviewOpen(){
             {type:'button',name:'waterfallUndoAction',x:24,y:200,width:105,height:24,
                 text:'Undo',isDisabled:locked||!canUndo,
                 onClick:function(){
-                    if(typeof waterfallWizardUndoConfirmV09147==='function')waterfallWizardUndoConfirmV09147();
-                    else waterfallWizardUndo();
+                    waterfallWizardUndo();
                 }},
             {type:'button',name:'waterfallBuildAction',x:144,y:200,width:105,height:24,
                 text:waterfallWizardStarting||waterfallWizardBusy?'Building...':'Build',
@@ -14428,9 +14427,9 @@ function riverGenerateCopyNameV09163(baseName){
 function riverBuildStyleEditorSaveAsWidgetsV09163(initialName, errorText){
     return [
         {type:"label",x:12,y:24,width:296,height:14,text:"Enter a unique name for the new style:"},
-        {type:"textbox",name:"saveAsNameBox",x:12,y:42,width:296,height:15,text:initialName,maxLength:32,
+        {type:"textbox",name:"saveAsNameBox",x:12,y:42,width:296,height:15,text:initialName,maxLength:25,
             onChange:function(txt){
-                riverSaveAsPendingNameV09163=String(txt||"");
+                riverSaveAsPendingNameV09163=String(txt||"").slice(0,25);
                 var ew=ui.getWindow(STYLE_SAVE_AS_WINDOW_CLASS_V09163);
                 if(ew){
                     var errLbl=ew.findWidget("saveAsErrorLabel");
@@ -20352,9 +20351,6 @@ function riverIsShrubOrRockSceneryV09149(obj, shrubGroupSet) {
     if (/\b(bush|bushes|shrub|shrubs|shrubbery|fern|ferns|plant|plants|bulrush|bulrushes|reed|reeds|cattail|cattails|grass|grasses|tuft|flower|flowers|flowerbed|flora|foliage|hedge|hedges|cactus|cacti|succulent|moss|lichen|ivy|vine|vines|bramble|briar|heather|clover|weed|weeds|thicket|undergrowth|agave|aloe|yucca|sedge|kelp|seaweed|lily|lotus|mushroom|fungi|toadstool|logs|stump|driftwood)\b/.test(text)) {
         return true;
     }
-    if (/\b(rock|rocks|boulder|boulders|pebble|pebbles|crag|crags|cairn|rubble|scree|outcrop|stone|stones|cobble|cobbles)\b/.test(text)) {
-        return true;
-    }
     var inGroup = !!(shrubGroupSet && shrubGroupSet[id]);
     if (!inGroup && Array.isArray(obj.sceneryGroups)) {
         for (var sg = 0; sg < obj.sceneryGroups.length; sg++) {
@@ -20375,7 +20371,7 @@ function riverGetAvailableShrubsAndRocksV09149() {
     try { all = objectManager.getAllObjects('small_scenery') || []; }
     catch (e) { return []; }
     var shrubGroupSet = riverGetSceneryGroupMemberSetV09149(['rct2.scenery_group.scgshrub', 'rct2.scenery_group.scggardn']);
-    var customShrubs = [], stockShrubs = [], customRocks = [], stockRocks = [];
+    var customShrubs = [], stockShrubs = [];
     for (var i = 0; i < all.length; i++) {
         var o = all[i];
         if (!riverIsShrubOrRockSceneryV09149(o, shrubGroupSet)) continue;
@@ -20388,7 +20384,6 @@ function riverGetAvailableShrubsAndRocksV09149() {
             var tail = id.split('.').pop() || ('Shrub ' + i);
             displayName = tail.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
         }
-        var isRock = /\b(rock|rocks|boulder|boulders|pebble|pebbles|crag|crags|cairn|rubble|scree|outcrop|stone|stones|cobble|cobbles)\b/.test((displayName + ' ' + id).toLowerCase());
         var isStock = /^(rct1|rct1aa|rct1ll|rct2|rct2ww|rct2tt)\./i.test(id);
         var entry = {
             index: idx,
@@ -20398,15 +20393,12 @@ function riverGetAvailableShrubsAndRocksV09149() {
             numImages: typeof o.numImages === 'number' ? o.numImages : 1,
             fullTile: (flags & SMALL_SCENERY_FLAG_FULL_TILE) !== 0,
             requiresFlat: (flags & SMALL_SCENERY_FLAG_REQUIRES_FLAT) !== 0,
-            smallSceneryFlags: typeof o.flags === 'number' ? o.flags : null,
-            isRock: isRock
+            smallSceneryFlags: typeof o.flags === 'number' ? o.flags : null
         };
-        if (isRock && !isStock) customRocks.push(entry);
-        else if (isRock) stockRocks.push(entry);
-        else if (!isStock) customShrubs.push(entry);
+        if (!isStock) customShrubs.push(entry);
         else stockShrubs.push(entry);
     }
-    return customShrubs.concat(stockShrubs, customRocks, stockRocks);
+    return customShrubs.concat(stockShrubs);
 }
 
 function riverResolveSelectedTreesV09141(mode) {
@@ -22034,8 +22026,8 @@ function refreshRockyShoreControlsV09149(win, dualStyle) {
             densityLabelName: 'sceneryShrubDensityLabel',
             densityDropdownName: 'sceneryShrubDensityDropdown',
             densityVal: dCfg.shrubs,
-            titlePrefix: 'Shrubs & Rocks',
-            noun: 'Shrub/Rock'
+            titlePrefix: 'Shrubs & Flowers',
+            noun: 'Shrub/Flower'
         }
     ];
     for (var gi = 0; gi < groups.length; gi++) {
@@ -24088,9 +24080,10 @@ function buildRiverwalkFurnitureRowWidgetsV09139(isPathwaysWalls, yShift) {
     return widgets;
 }
 
-function buildRockyShoreRowWidgetsV09149(dualStyle, yShift) {
+function buildRockyShoreRowWidgetsV09149(dualStyle, yShift, stylesTabMode) {
     var widgets = [];
     var ys = typeof yShift === "number" ? yShift : 0;
+    var isStylesTab = !!stylesTabMode;
     var visible = !!dualStyle;
     var activeStyle = dualStyle || "forest";
     var edgeBlocked = landscapingWidth <= 0 && !riverIsEditingInStylesTabOrDraftV09191();
@@ -24107,13 +24100,14 @@ function buildRockyShoreRowWidgetsV09149(dualStyle, yShift) {
             densityLabelName: "sceneryTreeDensityLabel",
             densityDropdownName: "sceneryTreeDensityDropdown",
             densityVal: dCfg.trees,
-            densityTooltip: "Overall tree density inside Edge (Low: 12%, Medium: 30%, High: 60%)",
+            densityTooltip: "Overall tree density (Low: 12%, Medium: 30%, High: 60%)",
             titlePrefix: "Trees",
             noun: "Tree",
+            groupY: 205,
             countY: 175 + ys,
             densityDropY: 173 + ys,
-            slotY: 191 + ys,
-            densityY: 261 + ys
+            slotY: isStylesTab ? 221 : (191 + ys),
+            densityY: isStylesTab ? 291 : (261 + ys)
         },
         {
             kind: "shrubs",
@@ -24125,13 +24119,14 @@ function buildRockyShoreRowWidgetsV09149(dualStyle, yShift) {
             densityLabelName: "sceneryShrubDensityLabel",
             densityDropdownName: "sceneryShrubDensityDropdown",
             densityVal: dCfg.shrubs,
-            densityTooltip: "Overall shrub & rock density inside Edge (Low: 18%, Medium: 45%, High: 90%)",
-            titlePrefix: "Shrubs & Rocks",
-            noun: "Shrub/Rock",
+            densityTooltip: "Overall shrub & flower density (Low: 18%, Medium: 45%, High: 90%)",
+            titlePrefix: "Shrubs & Flowers",
+            noun: "Shrub/Flower",
+            groupY: 314,
             countY: 282 + ys,
             densityDropY: 280 + ys,
-            slotY: 298 + ys,
-            densityY: 368 + ys
+            slotY: isStylesTab ? 330 : (298 + ys),
+            densityY: isStylesTab ? 400 : (368 + ys)
         }
     ];
     function liveDualStyle() {
@@ -24150,27 +24145,55 @@ function buildRockyShoreRowWidgetsV09149(dualStyle, yShift) {
     for (var gi = 0; gi < groups.length; gi++) {
         (function (g) {
             var resolved = visible ? riverResolveSelectedTreesV09141(g.mode) : [];
-            widgets.push({
-                type: "label", name: g.countName, x: 16, y: g.countY, width: g.countWidth, height: 14,
-                text: g.titlePrefix + ": " + (resolved.length > 0 ? (resolved.length + " / " + TROPICAL_TREE_MAX_SLOTS) : "None"),
-                isVisible: visible, isDisabled: disabled
-            });
-            widgets.push({
-                type: "label", name: g.densityLabelName, x: 166, y: g.countY, width: 48, height: 14,
-                text: "Density:", isVisible: visible, isDisabled: disabled
-            });
-            widgets.push({
-                type: "dropdown", name: g.densityDropdownName, x: 218, y: g.densityDropY, width: 106, height: 15,
-                items: SCENERY_GROUP_DENSITY_LABELS_V09152.slice(),
-                selectedIndex: Math.max(0, SCENERY_GROUP_DENSITIES_V09152.indexOf(g.densityVal)),
-                isVisible: visible, isDisabled: disabled,
-                tooltip: g.densityTooltip,
-                onChange: function (idx) {
-                    if (idx >= 0 && idx < SCENERY_GROUP_DENSITIES_V09152.length) {
-                        setSceneryGroupDensityV09152(liveDualStyle(), g.kind, SCENERY_GROUP_DENSITIES_V09152[idx]);
+            if (isStylesTab) {
+                var isTreeGrp = g.kind === "trees";
+                widgets.push({
+                    type: "label", name: g.densityLabelName,
+                    x: isTreeGrp ? 12 : 172, y: 94, width: isTreeGrp ? 76 : 82, height: 14,
+                    text: isTreeGrp ? "Tree Density:" : "Shrub Density:",
+                    isVisible: visible, isDisabled: disabled
+                });
+                widgets.push({
+                    type: "dropdown", name: g.densityDropdownName,
+                    x: isTreeGrp ? 90 : 256, y: 92, width: isTreeGrp ? 74 : 76, height: 15,
+                    items: SCENERY_GROUP_DENSITY_LABELS_V09152.slice(),
+                    selectedIndex: Math.max(0, SCENERY_GROUP_DENSITIES_V09152.indexOf(g.densityVal)),
+                    isVisible: visible, isDisabled: disabled,
+                    tooltip: g.densityTooltip,
+                    onChange: function (idx) {
+                        if (idx >= 0 && idx < SCENERY_GROUP_DENSITIES_V09152.length) {
+                            setSceneryGroupDensityV09152(liveDualStyle(), g.kind, SCENERY_GROUP_DENSITIES_V09152[idx]);
+                        }
                     }
-                }
-            });
+                });
+                widgets.push({
+                    type: "groupbox", name: g.countName, x: 8, y: g.groupY, width: 324, height: 105,
+                    text: g.titlePrefix + ": " + (resolved.length > 0 ? (resolved.length + " / " + TROPICAL_TREE_MAX_SLOTS) : "None"),
+                    isVisible: visible, isDisabled: disabled
+                });
+            } else {
+                widgets.push({
+                    type: "label", name: g.countName, x: 16, y: g.countY, width: g.countWidth, height: 14,
+                    text: g.titlePrefix + ": " + (resolved.length > 0 ? (resolved.length + " / " + TROPICAL_TREE_MAX_SLOTS) : "None"),
+                    isVisible: visible, isDisabled: disabled
+                });
+                widgets.push({
+                    type: "label", name: g.densityLabelName, x: 166, y: g.countY, width: 48, height: 14,
+                    text: "Density:", isVisible: visible, isDisabled: disabled
+                });
+                widgets.push({
+                    type: "dropdown", name: g.densityDropdownName, x: 218, y: g.densityDropY, width: 106, height: 15,
+                    items: SCENERY_GROUP_DENSITY_LABELS_V09152.slice(),
+                    selectedIndex: Math.max(0, SCENERY_GROUP_DENSITIES_V09152.indexOf(g.densityVal)),
+                    isVisible: visible, isDisabled: disabled,
+                    tooltip: g.densityTooltip,
+                    onChange: function (idx) {
+                        if (idx >= 0 && idx < SCENERY_GROUP_DENSITIES_V09152.length) {
+                            setSceneryGroupDensityV09152(liveDualStyle(), g.kind, SCENERY_GROUP_DENSITIES_V09152[idx]);
+                        }
+                    }
+                });
+            }
             for (var s = 0; s < TROPICAL_TREE_MAX_SLOTS; s++) {
                 (function (slotIdx) {
                     var baseX = 16 + slotIdx * 62;
@@ -28945,18 +28968,20 @@ function stylesTabRefreshWindowWidgetsV09191(win, modalLocked) {
     }
     var delBtn = win.findWidget("stylesTabDeleteButton");
     if (delBtn) {
+        delBtn.isVisible = !draft.isBuiltIn;
         delBtn.isDisabled = busy || !!draft.isBuiltIn;
         delBtn.tooltip = draft.isBuiltIn
             ? "Built-in styles cannot be deleted"
             : ('Delete custom style "' + draft.name + '"');
     }
+    var nameLbl = win.findWidget("stylesTabNameLabel");
+    if (nameLbl) nameLbl.isVisible = !draft.isBuiltIn;
     var nameBox = win.findWidget("stylesTabNameBox");
     if (nameBox) {
         if (nameBox.text !== draft.name) nameBox.text = draft.name;
+        nameBox.isVisible = !draft.isBuiltIn;
         nameBox.isDisabled = busy || !!draft.isBuiltIn;
     }
-    var baseLbl = win.findWidget("stylesTabBaseLabel");
-    if (baseLbl) baseLbl.text = stylesTabGetBaseDescTextV09191(draft);
 
     var tempSnap = riverCloneStyleEntryV09163(draft);
     riverWriteGlobalsIntoStyleV09163(tempSnap, true);
@@ -29063,7 +29088,7 @@ function stylesTabRefreshWindowWidgetsV09191(win, modalLocked) {
         refreshRiverwalkFurnitureControlV09139(win, RIVERWALK_FURNITURE_KINDS_V09139[fk], isBoardwalk);
     }
 
-    var errY = (isBoardwalk ? 326 : 424) + MAIN_TAB_HEADER_SHIFT_V09192;
+    var errY = (isBoardwalk ? 326 : 426) + MAIN_TAB_HEADER_SHIFT_V09192;
     var footerY = (isBoardwalk ? 348 : 444) + MAIN_TAB_HEADER_SHIFT_V09192;
     var bottomY = (isBoardwalk ? 388 : 472) + MAIN_TAB_HEADER_SHIFT_V09192;
     var errLbl = win.findWidget("stylesTabErrorLabel");
@@ -29078,6 +29103,7 @@ function stylesTabRefreshWindowWidgetsV09191(win, modalLocked) {
         resetBtn.isVisible = !!draft.isBuiltIn;
         resetBtn.isDisabled = busy || !draft.isBuiltIn || riverIsDraftMatchingBuiltInDefaultV09163(draft);
     }
+    if (delBtn) delBtn.y = footerY;
     var discBtn = win.findWidget("stylesTabDiscardButton");
     if (discBtn) { discBtn.y = footerY; discBtn.isDisabled = busy || !dirty; }
     var saveAsBtn = win.findWidget("stylesTabSaveAsButton");
@@ -29130,7 +29156,7 @@ function buildStylesTabWidgetsV09191() {
     var fenceSlots = (fenceState.active && !fenceState.active.isNone) ? riverDetectFenceColourSlotsV09132(fenceState.active) : { primary: false, secondary: false, tertiary: false };
 
     var bwShift = -48;
-    var errY = isBoardwalk ? 326 : 424;
+    var errY = isBoardwalk ? 326 : 426;
     var footerY = isBoardwalk ? 348 : 444;
     var bottomY = isBoardwalk ? 388 : 472;
     var dirty = stylesTabIsDraftDirtyV09191();
@@ -29138,13 +29164,14 @@ function buildStylesTabWidgetsV09191() {
     var widgets = [
         { type: "label", x: 12, y: 52, width: 34, height: 14, text: "Type:" },
         {
-            type: "dropdown", name: "stylesTabCategoryDropdown", x: 48, y: 50, width: 92, height: 15,
+            type: "dropdown", name: "stylesTabCategoryDropdown", x: 48, y: 50, width: 88, height: 15,
             items: ["Natural", "Boardwalk"], selectedIndex: isBoardwalk ? 1 : 0, isDisabled: busy,
             tooltip: "Switch between Natural and Boardwalk style collections",
             onChange: function (idx) { stylesTabSelectCategoryV09191(idx === 1 ? "boardwalk" : "natural"); }
         },
+        { type: "label", name: "stylesTabStyleLabel", x: 144, y: 52, width: 36, height: 14, text: "Style:" },
         {
-            type: "dropdown", name: "stylesTabStyleDropdown", x: 144, y: 50, width: 158, height: 15,
+            type: "dropdown", name: "stylesTabStyleDropdown", x: 182, y: 50, width: 150, height: 15,
             items: styleNames, selectedIndex: selStyleIdx, isDisabled: busy,
             tooltip: "Choose a style to view or edit",
             onChange: function (idx) {
@@ -29152,58 +29179,51 @@ function buildStylesTabWidgetsV09191() {
                 if (idx >= 0 && idx < listNow.length) stylesTabSelectStyleByIdV09191(listNow[idx].id);
             }
         },
+        { type: "label", name: "stylesTabNameLabel", x: 12, y: 72, width: 40, height: 14, text: "Name:", isVisible: !draft.isBuiltIn },
         {
-            type: "button", name: "stylesTabDeleteButton", x: 306, y: 49, width: 22, height: 18,
-            image: "demolish", border: true, isDisabled: busy || !!draft.isBuiltIn,
-            tooltip: draft.isBuiltIn ? "Built-in styles cannot be deleted" : ('Delete custom style "' + draft.name + '"'),
-            onClick: stylesTabDeleteCustomStyleV09191
-        },
-        { type: "label", x: 12, y: 74, width: 40, height: 14, text: "Name:" },
-        {
-            type: "textbox", name: "stylesTabNameBox", x: 54, y: 72, width: 274, height: 15,
-            text: draft.name, maxLength: 32, isDisabled: busy || !!draft.isBuiltIn,
-            tooltip: draft.isBuiltIn ? "Built-in name locked (use Save As... to create a custom style)" : "Custom style name",
+            type: "textbox", name: "stylesTabNameBox", x: 54, y: 70, width: 278, height: 15,
+            text: draft.name, maxLength: 25, isVisible: !draft.isBuiltIn, isDisabled: busy || !!draft.isBuiltIn,
+            tooltip: draft.isBuiltIn ? "Built-in name locked (use Save As... to create a custom style)" : "Custom style name (up to 25 characters)",
             onChange: function (txt) {
                 if (!stylesTabDraftV09191 || stylesTabDraftV09191.isBuiltIn) return;
-                stylesTabDraftV09191.name = String(txt || "");
+                stylesTabDraftV09191.name = String(txt || "").slice(0, 25);
                 if (riverStyleDraftErrorV09163) {
                     riverStyleDraftErrorV09163 = "";
                     refreshWindow();
                 }
             }
         },
-        { type: "label", name: "stylesTabBaseLabel", x: 12, y: 90, width: 316, height: 12, text: stylesTabGetBaseDescTextV09191(draft) },
         {
-            type: "label", name: "stylesTabMissingLabel", x: 12, y: 103, width: 316, height: 12,
+            type: "label", name: "stylesTabMissingLabel", x: 12, y: 72, width: 316, height: 12,
             text: missing.length ? (missing.length + " saved item(s) not in park (kept).") : "",
-            isVisible: missing.length > 0
+            isVisible: missing.length > 0 && !!draft.isBuiltIn
         },
 
         // Natural-only Terrain Surface row (Ground + Wall swatches)
-        { type: "groupbox", name: "stylesTabSurfaceGroupBox", x: 8, y: 117, width: 324, height: 90, text: "Terrain Surface", isVisible: isNatural },
-        { type: "label", name: "stylesTabGroundLabel", x: 16, y: 146, width: 46, height: 14, text: "Ground:", isVisible: isNatural, isDisabled: busy },
+        { type: "groupbox", name: "stylesTabSurfaceGroupBox", x: 8, y: 113, width: 324, height: 88, text: "Terrain Surface", isVisible: isNatural },
+        { type: "label", name: "stylesTabGroundLabel", x: 16, y: 143, width: 46, height: 14, text: "Ground:", isVisible: isNatural, isDisabled: busy },
         Object.assign({
-            type: "button", name: "stylesTabGroundButton", x: 64, y: 134,
+            type: "button", name: "stylesTabGroundButton", x: 64, y: 129,
             width: SWATCH_BTN_WIDTH, height: SWATCH_BTN_HEIGHT, border: true,
             isVisible: isNatural, isDisabled: busy,
             tooltip: "Ground texture: " + (gAct ? gAct.label : "-Keep Current-") + " (click to change)",
             onClick: function () { stylesTabOpenSurfacePickerV09191("ground"); }
         }, (typeof gPrevId === "number") ? { image: gPrevId } : { text: gAct && !gAct.isKeep ? gAct.label.slice(0, 6) : "Keep" }),
         {
-            type: "label", name: "stylesTabGroundNameLabel", x: 115, y: 162, width: 58, height: 14,
+            type: "label", name: "stylesTabGroundNameLabel", x: 115, y: 157, width: 58, height: 14,
             text: tfShortLabelV09185(gAct && !gAct.isKeep ? gAct.label : "Keep", 11),
             isVisible: isNatural, isDisabled: busy
         },
-        { type: "label", name: "stylesTabWallLabel", x: 176, y: 146, width: 34, height: 14, text: "Wall:", isVisible: isNatural, isDisabled: busy },
+        { type: "label", name: "stylesTabWallLabel", x: 176, y: 143, width: 34, height: 14, text: "Wall:", isVisible: isNatural, isDisabled: busy },
         Object.assign({
-            type: "button", name: "stylesTabWallButton", x: 212, y: 134,
+            type: "button", name: "stylesTabWallButton", x: 212, y: 129,
             width: SWATCH_BTN_WIDTH, height: SWATCH_BTN_HEIGHT, border: true,
             isVisible: isNatural, isDisabled: busy,
             tooltip: "Cliff/wall texture: " + (wAct ? wAct.label : "-Keep Current-") + " (click to change)",
             onClick: function () { stylesTabOpenSurfacePickerV09191("wall"); }
         }, (typeof wPrevId === "number") ? { image: wPrevId } : { text: wAct && !wAct.isKeep ? wAct.label.slice(0, 6) : "Keep" }),
         {
-            type: "label", name: "stylesTabWallNameLabel", x: 263, y: 162, width: 64, height: 14,
+            type: "label", name: "stylesTabWallNameLabel", x: 263, y: 157, width: 64, height: 14,
             text: tfShortLabelV09185(wAct && !wAct.isKeep ? wAct.label : "Keep", 11),
             isVisible: isNatural, isDisabled: busy
         },
@@ -29258,7 +29278,7 @@ function buildStylesTabWidgetsV09191() {
         }
     ];
 
-    widgets.push(...buildRockyShoreRowWidgetsV09149(isNatural ? draft.baseKey : null, 36));
+    widgets.push(...buildRockyShoreRowWidgetsV09149(isNatural ? draft.baseKey : null, 36, true));
     widgets.push(...buildRiverwalkFurnitureRowWidgetsV09139(isBoardwalk, bwShift));
 
     widgets.push(
@@ -29269,6 +29289,13 @@ function buildStylesTabWidgetsV09191() {
             isDisabled: busy || !draft.isBuiltIn || riverIsDraftMatchingBuiltInDefaultV09163(draft),
             tooltip: "Reset this built-in style back to factory defaults (click Save to apply)",
             onClick: stylesTabResetDefaultV09191
+        },
+        {
+            type: "button", name: "stylesTabDeleteButton", x: 12, y: footerY, width: 88, height: 22,
+            text: "Delete", isVisible: !draft.isBuiltIn,
+            isDisabled: busy || !!draft.isBuiltIn,
+            tooltip: draft.isBuiltIn ? "Built-in styles cannot be deleted" : ('Delete custom style "' + draft.name + '"'),
+            onClick: stylesTabDeleteCustomStyleV09191
         },
         {
             type: "button", name: "stylesTabDiscardButton", x: 132, y: footerY, width: 58, height: 22,

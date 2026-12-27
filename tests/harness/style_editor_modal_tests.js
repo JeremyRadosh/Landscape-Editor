@@ -459,17 +459,28 @@ function createHarness(opts) {
     win.findWidget('rockyTreeSlotButton_0').onClick();
     assert.equal(h.ui.getWindow('rwb-visual-object-picker').title, 'Cedar Woods Trees');
     win.findWidget('rockyShrubSlotButton_0').onClick();
-    assert.equal(h.ui.getWindow('rwb-visual-object-picker').title, 'Cedar Woods Shrubs & Rocks');
+    assert.equal(h.ui.getWindow('rwb-visual-object-picker').title, 'Cedar Woods Shrubs & Flowers');
     const forestMeta = h.ctx.getTreeStyleMetaV09141('forest');
     assert.equal(forestMeta.noTreesTitle, 'No Cedar Woods Scenery Selected');
     assert(forestMeta.noTreesStatus.includes('cedar woods'));
 
-    // Save As custom "Custom Woods" from Cedar Woods -> base/from labels & picker title reflect Cedar Woods / Custom Woods
+    // Save As custom "Custom Woods" from Cedar Woods -> custom Name box visible (max 25 chars), bottom Delete visible, picker title reflects Custom Woods
     win.findWidget('stylesTabSaveAsButton').onClick();
     const sa = h.ui.getWindow('rwb-style-save-as');
+    assert.equal(sa.findWidget('saveAsNameBox').maxLength, 25, 'Save As name box capped at 25 characters');
     sa.findWidget('saveAsNameBox').setText('Custom Woods');
     sa.findWidget('saveAsConfirmButton').onClick();
-    assert(win.findWidget('stylesTabBaseLabel').text.includes('Cedar Woods'));
+    assert.equal(win.findWidget('stylesTabBaseLabel'), null, 'Clutter Base/From label removed from Styles tab');
+    assert.equal(win.findWidget('stylesTabStyleLabel').text, 'Style:', 'Style dropdown is clearly labeled');
+    assert.equal(win.findWidget('stylesTabNameBox').isVisible, true, 'Name box visible on custom styles');
+    assert.equal(win.findWidget('stylesTabNameBox').maxLength, 25, 'Styles tab Name box capped at 25 characters');
+    assert.equal(win.findWidget('stylesTabDeleteButton').isVisible, true, 'Delete button visible on custom styles');
+    assert.equal(win.findWidget('stylesTabDeleteButton').text, 'Delete', 'Bottom Delete button uses plain text');
+    assert.equal(win.findWidget('stylesTabDeleteButton').y, win.findWidget('stylesTabDiscardButton').y, 'Delete sits in bottom action bar');
+    assert.equal(win.findWidget('rockyTreesCountLabel').type, 'groupbox', 'Trees placed in its own groupbox');
+    assert.equal(win.findWidget('rockyShrubsCountLabel').type, 'groupbox', 'Shrubs & Flowers placed in its own groupbox');
+    assert(win.findWidget('sceneryTreeDensityDropdown').y < win.findWidget('stylesTabSurfaceGroupBox').y, 'Tree Density sits at top above Terrain Surface');
+    assert(win.findWidget('sceneryShrubDensityDropdown').y < win.findWidget('stylesTabSurfaceGroupBox').y, 'Shrub Density sits at top above Terrain Surface');
     win.findWidget('rockyTreeSlotButton_0').onClick();
     assert.equal(h.ui.getWindow('rwb-visual-object-picker').title, 'Custom Woods Trees');
     h.ui.getWindow('rwb-visual-object-picker').close();
