@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9203 (Styles tab cleanup: Style label, custom-only 25-char Name, top Tree/Shrub Density, separate Trees & Shrubs groupboxes, bottom Delete button).
+// Landscape Editor — experimental v0.9204 (TC23: allow up to innerRows stepped drops and prune exposed-side elevated waterfall tiles).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9203";
+var PLUGIN_VERSION = "0.9204";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -4606,45 +4606,79 @@ function waterfallClipStraightPlan(candidate,plan,preserveWidePools){
             row.right=Math.max.apply(null,cAcross);
         }
     });
-    // Prune outer widening pool tiles (not present in the row upstream) that spill past an
-    // immediately adjacent lower dry bank corner without any protective wall or downstream drop.
+    // Prune uncontained waterfall tiles that would spill past an adjacent lower dry bank
+    // (leaving floating water with no sides):
+    // 1. Elevated rows (waterZ > lowerWaterZ): check lateral (cross-axis) flanks on every tile.
+    // 2. Outer widening pool tiles (!prevCross): check all 4 flanks when !preserveWidePools.
     var uncontainedPruned=0;
-    if(!preserveWidePools){
-        var flankDirs=[[1,0],[-1,0],[0,1],[0,-1]];
-        var flankCorners=[[0,1],[3,2],[0,3],[1,2]];
-        var uAxis=candidate.geometry.axis;
-        var uCross=function(pt){return uAxis==='x'?pt.y:pt.x;};
-        var passRemoved=true;
-        while(passRemoved){
-            passRemoved=false;
-            var plannedMask={};
-            plan.rows.forEach(function(r){r.tiles.forEach(function(t){plannedMask[t.x+','+t.y]=true;});});
-            for(var ui=1;ui<plan.rows.length;ui++){
-                var uRow=plan.rows[ui];
-                if(uRow.type!=='pool'||uRow.waterZ===undefined)continue;
-                var prevCross={};
-                plan.rows[ui-1].tiles.forEach(function(t){prevCross[uCross(t)]=true;});
-                var keptU=uRow.tiles.filter(function(pt){
-                    if(prevCross[uCross(pt)])return true;
-                    for(var fd=0;fd<4;fd++){
-                        var nx=pt.x+flankDirs[fd][0],ny=pt.y+flankDirs[fd][1];
-                        if(plannedMask[nx+','+ny])continue;
-                        var nsf=getSurface(nx,ny);
-                        if(!nsf||nsf.waterHeight>0)continue;
-                        var hA=rwbWJCorner(nsf.baseHeight,nsf.slope,flankCorners[fd][0])*TERRAIN_BASE_STEP_Z;
-                        var hB=rwbWJCorner(nsf.baseHeight,nsf.slope,flankCorners[fd][1])*TERRAIN_BASE_STEP_Z;
-                        if(Math.min(hA,hB)<uRow.waterZ)return false;
+    var flankDirs=[[1,0],[-1,0],[0,1],[0,-1]];
+    var flankCorners=[[0,1],[3,2],[0,3],[1,2]];
+    var uAxis=candidate.geometry.axis;
+    var uCross=function(pt){return uAxis==='x'?pt.y:pt.x;};
+    var lateralIdx=uAxis==='x'?[2,3]:[0,1];
+    var waterOffsetClip=plan.shoreAnchored?0:(waterLevel-riverDepth)*16;
+    var lowerWaterZClip=candidate.lower.z+waterOffsetClip;
+    var passRemoved=true;
+    while(passRemoved){
+        passRemoved=false;
+        var plannedMask={};
+        plan.rows.forEach(function(r){r.tiles.forEach(function(t){plannedMask[t.x+','+t.y]=true;});});
+        for(var ui=0;ui<plan.rows.length;ui++){
+            var uRow=plan.rows[ui];
+            var rowWaterZ=uRow.type==='drop'?uRow.toZ:uRow.waterZ;
+            if(rowWaterZ===undefined)continue;
+            var isElevated=rowWaterZ>lowerWaterZClip;
+            var checkWidening=!preserveWidePools&&ui>=1&&uRow.type==='pool';
+            if(!isElevated&&!checkWidening)continue;
+            var prevCross={};
+            if(checkWidening)plan.rows[ui-1].tiles.forEach(function(t){prevCross[uCross(t)]=true;});
+            var keptU=uRow.tiles.filter(function(pt){
+                // Check lateral bank containment on elevated rows so water never floats without sides.
+                // Only prune pt if leaving pt dry actually provides a retaining bank (>= rowWaterZ) for the inner tile.
+                if(isElevated){
+                    var ptSf=getSurface(pt.x,pt.y);
+                    var ptMinZ=ptSf?(Math.min(
+                        rwbWJCorner(ptSf.baseHeight,ptSf.slope,0),
+                        rwbWJCorner(ptSf.baseHeight,ptSf.slope,1),
+                        rwbWJCorner(ptSf.baseHeight,ptSf.slope,2),
+                        rwbWJCorner(ptSf.baseHeight,ptSf.slope,3)
+                    )*TERRAIN_BASE_STEP_Z):0;
+                    if(ptMinZ>=rowWaterZ){
+                        for(var li=0;li<lateralIdx.length;li++){
+                            var lfd=lateralIdx[li];
+                            var lnx=pt.x+flankDirs[lfd][0],lny=pt.y+flankDirs[lfd][1];
+                            if(plannedMask[lnx+','+lny])continue;
+                            var lnsf=getSurface(lnx,lny);
+                            if(!lnsf)return false;
+                            if(lnsf.waterHeight>0){
+                                if(lnsf.waterHeight<rowWaterZ)return false;
+                                continue;
+                            }
+                            var lhA=rwbWJCorner(lnsf.baseHeight,lnsf.slope,flankCorners[lfd][0])*TERRAIN_BASE_STEP_Z;
+                            var lhB=rwbWJCorner(lnsf.baseHeight,lnsf.slope,flankCorners[lfd][1])*TERRAIN_BASE_STEP_Z;
+                            if(Math.min(lhA,lhB)<rowWaterZ)return false;
+                        }
                     }
-                    return true;
-                });
-                if(keptU.length>0&&keptU.length<uRow.tiles.length){
-                    uncontainedPruned+=uRow.tiles.length-keptU.length;
-                    uRow.tiles=keptU;
-                    var uAcross=uRow.tiles.map(uCross);
-                    uRow.left=Math.min.apply(null,uAcross);
-                    uRow.right=Math.max.apply(null,uAcross);
-                    passRemoved=true;
                 }
+                if(!checkWidening||prevCross[uCross(pt)])return true;
+                for(var fd=0;fd<4;fd++){
+                    var nx=pt.x+flankDirs[fd][0],ny=pt.y+flankDirs[fd][1];
+                    if(plannedMask[nx+','+ny])continue;
+                    var nsf=getSurface(nx,ny);
+                    if(!nsf||nsf.waterHeight>0)continue;
+                    var hA=rwbWJCorner(nsf.baseHeight,nsf.slope,flankCorners[fd][0])*TERRAIN_BASE_STEP_Z;
+                    var hB=rwbWJCorner(nsf.baseHeight,nsf.slope,flankCorners[fd][1])*TERRAIN_BASE_STEP_Z;
+                    if(Math.min(hA,hB)<rowWaterZ)return false;
+                }
+                return true;
+            });
+            if(keptU.length>0&&keptU.length<uRow.tiles.length){
+                uncontainedPruned+=uRow.tiles.length-keptU.length;
+                uRow.tiles=keptU;
+                var uAcross=uRow.tiles.map(uCross);
+                uRow.left=Math.min.apply(null,uAcross);
+                uRow.right=Math.max.apply(null,uAcross);
+                passRemoved=true;
             }
         }
     }
@@ -6527,8 +6561,8 @@ function waterfallPlanCandidate(candidate){
     var waterHeightsValid=isValidWaterWorldZ(candidate.upper.z)&&
         isValidWaterWorldZ(candidate.lower.z)&&Number.isInteger(waterHeightSteps)&&waterHeightSteps>0;
     var innerRows=Math.max(0,span-1);
-    var maximum=Math.max(1,Math.min(waterHeightsValid?waterHeightSteps:1,Math.floor((innerRows+1)/2),8));
-    var preferredMaximum=Math.max(1,Math.min(maximum,Math.floor((innerRows+2)/3)));
+    var maximum=Math.max(1,Math.min(waterHeightsValid?waterHeightSteps:1,innerRows,8));
+    var preferredMaximum=Math.max(1,Math.min(maximum,Math.max(1,Math.floor((innerRows+1)/2)),Math.floor((innerRows+2)/3)));
     var requested=waterfallPreviewStepOverride>0?Math.min(maximum,waterfallPreviewStepOverride):preferredMaximum;
     var overlapLeft=Math.max(top.left,bottom.left),overlapRight=Math.min(top.right,bottom.right);
     var overlapWidth=Math.max(0,Math.floor(overlapRight)-Math.ceil(overlapLeft)+1);
@@ -6670,11 +6704,12 @@ function waterfallPlanCandidate(candidate){
                 width:face.tiles.length,fromZ:fromZ,toZ:toZ,heightLevels:dropHeight*2});
             if(d<steps-1){
                 var poolRows=rows.filter(function(row){return row.type==='pool'&&row.stageIndex===d;});
-                if(!poolRows.length)return null;
-                var poolCells=[];
-                poolRows.forEach(function(row){poolCells=poolCells.concat(row.tiles);});
-                stages.push({type:'pool',index:d+1,tiles:poolCells,
-                    rows:poolRows.length,waterZ:toZ});
+                if(poolRows.length){
+                    var poolCells=[];
+                    poolRows.forEach(function(row){poolCells=poolCells.concat(row.tiles);});
+                    stages.push({type:'pool',index:d+1,tiles:poolCells,
+                        rows:poolRows.length,waterZ:toZ});
+                }
             }
         }
         var stageDrop=0;
@@ -6732,7 +6767,8 @@ function waterfallPlanCandidate(candidate){
         var variants=[],seen={};
         function add(rows){
             if(rows[0]<1||rows[rows.length-1]>innerRows)return;
-            for(var k=1;k<rows.length;k++)if(rows[k]<=rows[k-1]+1)return;
+            var minStepSep=(steps>Math.floor((innerRows+1)/2))?1:2;
+            for(var k=1;k<rows.length;k++)if(rows[k]<rows[k-1]+minStepSep)return;
             var key=rows.join(',');if(seen[key])return;
             seen[key]=true;variants.push(rows);
         }

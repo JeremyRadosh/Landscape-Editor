@@ -48,7 +48,9 @@ for(const axis of ['x','y'])for(const span of [3,5,7,11,17])for(const offset of 
  assert(p.steps>=1&&p.steps<=p.maxSteps&&p.steps<=height);
  assert.strictEqual(p.rows.length,span-1);
  assert.strictEqual(p.stages.filter(s=>s.type==='drop').length,p.steps);
- assert.strictEqual(p.stages.filter(s=>s.type==='pool').length,p.steps-1);
+ const poolStageCount=p.stages.filter(s=>s.type==='pool').length;
+ if(p.steps<=Math.floor(span/2))assert.strictEqual(poolStageCount,p.steps-1);
+ else assert(poolStageCount<=p.steps-1);
  assert.strictEqual(p.stages.filter(s=>s.type==='drop').reduce((sum,s)=>sum+s.fromZ-s.toZ,0),height*16);
  assert.strictEqual(p.stages.filter(s=>s.type==='drop')[0].fromZ,c.upper.z);
  assert.strictEqual(p.stages.filter(s=>s.type==='drop').slice(-1)[0].toZ,c.lower.z);
