@@ -560,9 +560,9 @@ function confirmDialog(h, accept = true) {
     assert(wfWin);
     wfWin.findWidget('waterfallBuildAction').onClick();
     h.flush();
-    // Per-waterfall Undo (with confirm prompt) first, then Rebuild, then Undo River while popup is still open!
+    // Per-waterfall Undo (instant, no confirm prompt) first, then Rebuild, then Undo River (still confirmed) while popup is still open!
     h.ui.getWindow('rwb-waterfall-layout-preview').findWidget('waterfallUndoAction').onClick();
-    confirmDialog(h, true);
+    assert.equal(h.ui.getWindow('rwb-confirm-dialog'), null, 'Per-waterfall Undo runs immediately without confirmation dialog');
     h.flush();
     h.ui.getWindow('rwb-waterfall-layout-preview').findWidget('waterfallBuildAction').onClick();
     h.flush();
