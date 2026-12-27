@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
-const src=fs.readFileSync('src/water-wizard.js','utf8');
+const src=fs.readFileSync('src/landscape-editor.js','utf8');
 function extract(a,b){let i=src.indexOf(a),j=src.indexOf(b,i+a.length);
  assert(i>=0&&j>i,'expected source anchors: '+a);return src.slice(i,j);}
 const paintCode=extract('function riverFindSandySurfaceIndexV09099()','function generateRiver(');

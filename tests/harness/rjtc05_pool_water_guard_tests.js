@@ -5,7 +5,7 @@
 // Simulate native trackplace draining adjacent water, verify restoration,
 // and protect this decorative-only side tile on shore-anchored waterfalls.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const src=fs.readFileSync(process.argv[2]||'src/water-wizard.js','utf8');
+const src=fs.readFileSync(process.argv[2]||'src/landscape-editor.js','utf8');
 const data=JSON.parse(fs.readFileSync('tests/fixtures/rjtc05_pool_hole.json','utf8'));
 const a=src.indexOf('function waterfallChurnAtBase('),b=src.indexOf('function waterfallWizardBuild(',a);
 assert.ok(a>0&&b>a,'expected production churn implementation');

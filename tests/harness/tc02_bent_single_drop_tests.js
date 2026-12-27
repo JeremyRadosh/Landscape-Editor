@@ -3,7 +3,7 @@
 // Regresses TC02 #3 (304 -> 288 Z): an offset mouth needs a continuous
 // *bent* waterfall lip. The old v0.9070 straight-only validator rejected it.
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const src=fs.readFileSync(process.argv[2]||'src/water-wizard.js','utf8');
+const src=fs.readFileSync(process.argv[2]||'src/landscape-editor.js','utf8');
 const start=src.indexOf('    function coherentSingleDropFaceV09070(faces){');
 const end=src.indexOf('    function buildLowerShoreSingle(){',start);
 assert.ok(start>0&&end>start,'production single-drop safety checker missing');

@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const src=fs.readFileSync('src/water-wizard.js','utf8');
+const src=fs.readFileSync('src/landscape-editor.js','utf8');
 const a=src.indexOf('function riverFindSandySurfaceIndexV09099()');
 const b=src.indexOf('function generateRiver(',a);
 assert(a>=0&&b>a,'production surface paint helpers missing');

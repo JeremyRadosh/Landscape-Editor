@@ -6,7 +6,7 @@
 // route and strand its already-placed waterfall scenery.
 // Only OpenRCT2 GameActions/scenery rendering are mocked.
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const source=fs.readFileSync(process.argv[2]||'src/water-wizard.js','utf8');
+const source=fs.readFileSync(process.argv[2]||'src/landscape-editor.js','utf8');
 const park=JSON.parse(fs.readFileSync(process.argv[3]||'tests/legacy-park-lab/replay_outputs/cliff-baseline.json','utf8'));
 const selection=JSON.parse(fs.readFileSync(process.argv[4]||'tests/fixtures/clifftc03_then_clifftc01.json','utf8'));
 assert.equal(park.width,150);assert.equal(park.height,150);
@@ -39,7 +39,7 @@ const sandbox={map,network:{mode:'none'},cheats:{disableClearanceChecks:true},
     registerPlugin(){},console:{log(...args){logs.push(args.join(' '));}}
 };
 vm.createContext(sandbox);
-new vm.Script(source,{filename:'water-wizard.js'}).runInContext(sandbox,{timeout:30000});
+new vm.Script(source,{filename:'landscape-editor.js'}).runInContext(sandbox,{timeout:30000});
 function run(expr){return vm.runInContext(expr,sandbox,{timeout:30000});}
 const mockNames=[
  'riverWorkUpdate','riverWorkAdvance','riverWorkAddLine','riverWorkClose',

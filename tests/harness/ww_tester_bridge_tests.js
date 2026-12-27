@@ -1,11 +1,11 @@
-// Regression tests for clean end-user Water Wizard UI, single-park stencil removal,
-// and the standalone Water Wizard Tester companion plugin bridge (both direct & sharedStorage modes).
+// Regression tests for clean end-user Landscape Editor UI, single-park stencil removal,
+// and the standalone Landscape Editor Tester companion plugin bridge (both direct & sharedStorage modes).
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const wwPath = path.join(__dirname, '../../src/water-wizard.js');
+const wwPath = path.join(__dirname, '../../src/landscape-editor.js');
 const testerPath = path.join(__dirname, '../../tools/ww-tester/ww-tester.js');
 const wwSrc = fs.readFileSync(wwPath, 'utf8');
 const testerSrc = fs.readFileSync(testerPath, 'utf8');
@@ -223,9 +223,9 @@ for (const mode of ['direct', 'sharedStorage']) {
     }
 
     // Open Water Wizard Tester (while Water Wizard window is still CLOSED)
-    env.menuItems['Water Wizard Tester']();
+    env.menuItems['Landscape Editor Tester']();
     const testerWin = env.ui.getWindow('ww-tester-window');
-    assert(testerWin, 'Water Wizard Tester window should open');
+    assert(testerWin, 'Landscape Editor Tester window should open');
     const dropdown = testerWin.findWidget('wwTesterCaseDropdown');
     assert.deepEqual(Array.from(dropdown.items), ['Original Test Case'], 'Legacy test case must migrate automatically');
 
@@ -289,7 +289,7 @@ for (const mode of ['direct', 'sharedStorage']) {
     const wwCtx = bootPlugin(wwSrc, env);
     const testerCtx = bootPlugin(testerSrc, env, { __waterWizardTestBridge: wwCtx.__waterWizardTestBridge });
     env.menuItems['Landscape Editor']();
-    env.menuItems['Water Wizard Tester']();
+    env.menuItems['Landscape Editor Tester']();
 
     // Select Grassy and create a custom style named "Grassy Spring" via real Styles tab Save As path
     vm.runInContext(
@@ -340,4 +340,4 @@ for (const mode of ['direct', 'sharedStorage']) {
     void testerCtx;
 }
 
-console.log('PASS: clean end-user UI, stencil removal, and Water Wizard Tester bridge (direct + sharedStorage) verified');
+console.log('PASS: clean end-user UI, stencil removal, and Landscape Editor Tester bridge (direct + sharedStorage) verified');

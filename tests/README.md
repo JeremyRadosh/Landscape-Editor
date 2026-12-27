@@ -2,20 +2,20 @@
 
 ## Current reproducible scope
 
-The automated offline suite in `.github/workflows/offline-regression.yml` runs three verification groups against `src/water-wizard.js`:
+The automated offline suite in `.github/workflows/offline-regression.yml` runs three verification groups against `src/landscape-editor.js`:
 
-1. **Node.js 22 regression harnesses (`tests/harness/*.js`):** Syntax checks (`node --check src/water-wizard.js`) plus 25+ isolated VM harnesses covering geometry, straight/routed/stepped waterfall planning, full-mouth topology, churn shorelines, Forest/Sandy Shore painting, landscaping width/halos, UI workflows, and main-promotion doc guards.
-2. **ESLint static analysis (`tests/static-analysis/`):** Positive/negative analyzer fixtures (`test.js`) and baseline diff analysis (`check.js`) against `src/water-wizard.js`.
+1. **Node.js 22 regression harnesses (`tests/harness/*.js`):** Syntax checks (`node --check src/landscape-editor.js`) plus 25+ isolated VM harnesses covering geometry, straight/routed/stepped waterfall planning, full-mouth topology, churn shorelines, Forest/Sandy Shore painting, landscaping width/halos, UI workflows, and main-promotion doc guards.
+2. **ESLint static analysis (`tests/static-analysis/`):** Positive/negative analyzer fixtures (`test.js`) and baseline diff analysis (`check.js`) against `src/landscape-editor.js`.
 3. **Real-PARK baseline & replay lab (`tests/baselines/`, `tests/legacy-park-lab/`, `tests/fixtures/`):** Python 3.11+/3.12 (`numpy` + `zstd`) scripts that verify accepted `.park` terrain/scenery digests (`tests/baselines/verify.py --verify`) and export real `.park` surface arrays for offline replay harnesses (RJTC05, TC04, TC06, TC07, CLIFFTC01–03).
 
 Run core checks from the repository root:
 
 ```sh
-node --check src/water-wizard.js
-node tests/harness/rwb_geometry_tests.js src/water-wizard.js
-node tests/harness/rwb_waterfall_tests.js src/water-wizard.js
-node tests/harness/rwb_routed_tests.js src/water-wizard.js
-node tests/harness/rwb_topology_tests.js src/water-wizard.js
+node --check src/landscape-editor.js
+node tests/harness/rwb_geometry_tests.js src/landscape-editor.js
+node tests/harness/rwb_waterfall_tests.js src/landscape-editor.js
+node tests/harness/rwb_routed_tests.js src/landscape-editor.js
+node tests/harness/rwb_topology_tests.js src/landscape-editor.js
 python tests/baselines/verify.py --verify
 ```
 

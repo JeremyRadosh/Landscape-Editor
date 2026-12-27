@@ -1,7 +1,7 @@
 // Two-drop TC08 regression: keep the accepted three-/four-drop
 // planning unchanged, and avoid unsupported/exposed first two-drop face.
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const src=fs.readFileSync('src/water-wizard.js','utf8');
+const src=fs.readFileSync('src/landscape-editor.js','utf8');
 assert.doesNotThrow(()=>new Function(src));
 assert(src.includes('var PLUGIN_VERSION = "0.9108"'));
 const start=src.indexOf('function waterfallPlanCandidate(candidate){');

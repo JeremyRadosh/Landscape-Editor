@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const source=fs.readFileSync('src/water-wizard.js','utf8');
+const source=fs.readFileSync('src/landscape-editor.js','utf8');
 assert(source.includes('if(steps===1)dropRows=[customDropRows?customDropRows[0]:1]'), 'singular drop must accept a searched position');
 assert(source.includes('function dropBankExposure(plan)'), 'drop faces must be scored against lateral terrain');
 assert(source.includes('for(var faceRow=2;faceRow<=innerRows;faceRow++)'), 'scan feasible downstream rows');

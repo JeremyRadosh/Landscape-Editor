@@ -9,7 +9,7 @@ const fs=require('node:fs'),vm=require('node:vm');
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const args=process.argv.slice(2);
-const plugin=fs.readFileSync(args[0]||'src/water-wizard.js','utf8');
+const plugin=fs.readFileSync(args[0]||'src/landscape-editor.js','utf8');
 const terrain=JSON.parse(fs.readFileSync(args[1]||'tests/legacy-park-lab/replay_outputs/tc04-baseline.json'));
 const accepted=JSON.parse(fs.readFileSync(args[2]||'tests/legacy-park-lab/replay_outputs/tc04-accepted.json'));
 const fixture=JSON.parse(fs.readFileSync(args[3]||'tests/fixtures/named-test-cases.json')).cases['Test Case 04'];
@@ -29,7 +29,7 @@ const ctx={map,network:{mode:'none'},registerPlugin(){},
  ui:{getWindow(){return null;},tileSelection:{tiles:[]},showError(){}},
  console:{log(x){logs.push(String(x));}}};
 vm.createContext(ctx);
-new vm.Script(plugin,{filename:'src/water-wizard.js'}).runInContext(ctx,{timeout:30000});
+new vm.Script(plugin,{filename:'src/landscape-editor.js'}).runInContext(ctx,{timeout:30000});
 function run(code){return vm.runInContext(code,ctx,{timeout:30000})}
 Object.assign(ctx,{
  riverPoints:fixture.points.map(([x,y])=>({x,y})),
