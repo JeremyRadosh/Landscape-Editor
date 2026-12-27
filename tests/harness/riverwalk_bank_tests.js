@@ -164,7 +164,7 @@ function buildSandbox(W, H, initCell, edgeObjects) {
 function finishBoardwalkAll(h) {
     const bw = h.getBwWin();
     assert(bw, 'Boardwalk Wizard window must open');
-    bw.widgets.find(w => w.type === 'button' && w.text === 'Add All').onClick();
+    bw.widgets.find(w => w.type === 'button' && w.text === 'Build All').onClick();
     bw.widgets.find(w => w.type === 'button' && w.text === 'Done').onClick();
 }
 

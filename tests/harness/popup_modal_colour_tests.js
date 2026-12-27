@@ -353,12 +353,6 @@ function createHarness(opts) {
     assert(undoWin);
     assert.deepEqual(Array.from(undoWin.colours), [9, 9, 9], 'Undo Picker uses Teal [9, 9, 9]');
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, true, 'Main window locked while Undo Picker open');
-    undoWin.findWidget('riverUndoPickerUndoAction').onClick();
-    assert.equal(undoWin.findWidget('riverUndoPickerPrevAction').isDisabled, true, 'Undo Picker Prev locked while Confirm open');
-    assert.equal(undoWin.findWidget('riverUndoPickerCloseAction').isDisabled, true, 'Undo Picker Close locked while Confirm open');
-    h.ui.getWindow('rwb-confirm-dialog').findWidget('confirmCancelButton').onClick();
-    assert.equal(undoWin.findWidget('riverUndoPickerPrevAction').isDisabled, false, 'Undo Picker Prev restored after Confirm Cancel');
-    assert.equal(undoWin.findWidget('riverUndoPickerCloseAction').isDisabled, false, 'Undo Picker Close restored after Confirm Cancel');
     undoWin.findWidget('riverUndoPickerCloseAction').onClick();
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, false, 'Main window unlocked after Undo Picker Close');
 }

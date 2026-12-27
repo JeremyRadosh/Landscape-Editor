@@ -491,7 +491,7 @@ function confirmDialog(h, accept = true) {
     // Add all boardwalk sections (paths + canal fences + furniture)
     const bwWin = h.ui.getWindow('rwb_boardwalk');
     assert(bwWin, 'Boardwalk Wizard must open after Waterfall Done');
-    bwWin.widgets.find(w => w.text === 'Add All').onClick();
+    bwWin.widgets.find(w => w.text === 'Build All').onClick();
     h.flush();
     h.ui.getWindow('rwb_boardwalk').widgets.find(w => w.text === 'Done').onClick();
     h.flush();
@@ -620,7 +620,7 @@ function confirmDialog(h, accept = true) {
         const picker = h.ui.getWindow('rwb-river-undo-picker');
         assert(picker, `Undo River picker must remain open for build ${3 - u} remaining`);
         picker.findWidget('riverUndoPickerUndoAction').onClick();
-        confirmDialog(h, true);
+        assert.equal(h.ui.getWindow('rwb-confirm-dialog'), null, 'Undo River picker executes directly without second confirmation dialog');
         h.flush();
     }
     assert.equal(h.ui.getWindow('rwb-river-undo-picker'), null, 'Undo River picker closes after last river is undone');
@@ -684,7 +684,6 @@ function confirmDialog(h, accept = true) {
 
     // Undo River #1 out of order -> River #1 reverted completely, River #2 100% preserved!
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
 
     for (let x = 6; x <= 26; x++) {
@@ -705,7 +704,6 @@ function confirmDialog(h, accept = true) {
     assert(h.ui.tileSelection.tiles.some(t => t.y === 28 * 32) && !h.ui.tileSelection.tiles.some(t => t.y === 10 * 32),
         'Remaining River #2 highlight must NOT include undone River #1');
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
 
     assert.equal(h.ui.getWindow('rwb-river-undo-picker'), null, 'Picker closes when all rivers are undone');
@@ -734,7 +732,6 @@ function confirmDialog(h, accept = true) {
     picker = h.ui.getWindow('rwb-river-undo-picker');
     assert.equal(picker.title, 'Undo River (2 of 3)');
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
 
     // Navigate to River #1 and undo it second
@@ -745,7 +742,6 @@ function confirmDialog(h, accept = true) {
     picker = h.ui.getWindow('rwb-river-undo-picker');
     assert.equal(picker.title, 'Undo River (1 of 2)');
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
 
     // Picker now shows 1 of 1 (River #3 ONLY) - undone #1 and #2 must NOT be highlighted!
@@ -757,7 +753,6 @@ function confirmDialog(h, accept = true) {
 
     // Undo final River #3 -> whole map matches initial state cleanly
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
     assert.equal(h.ui.getWindow('rwb-river-undo-picker'), null);
     assert.equal(h.ui.tileSelection.tiles.length, 0);
@@ -817,7 +812,6 @@ function confirmDialog(h, accept = true) {
     picker.findWidget('riverUndoPickerNextAction').onClick();
     picker = h.ui.getWindow('rwb-river-undo-picker');
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
 
     picker = h.ui.getWindow('rwb-river-undo-picker');
@@ -825,7 +819,6 @@ function confirmDialog(h, accept = true) {
     assert.equal(picker.findWidget('riverUndoPickerUndoAction').isDisabled, false,
         'Once overlapping River #2 is undone, River #1 becomes undoable');
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
 
     assert.equal(h.ui.getWindow('rwb-river-undo-picker'), null);
