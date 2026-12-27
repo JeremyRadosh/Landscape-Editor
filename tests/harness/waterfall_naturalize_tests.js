@@ -328,7 +328,8 @@ function buildRiverWithHill(W, H, hillFn, opts) {
     assert.equal(!!planTwoBlocked.naturalized, false, 'Must refuse to protrude past lower flank ground slope');
 }
 
-// 4. Tight 1-row hill and 1-tile-wide stream on High: never block the build!
+// 4. Tight 1-row drop-off (width >= 3) now naturalizes by protruding interior column(s),
+//    while 1-tile-wide stream stays straight and shows the tight-cliff notice without blocking!
 {
     const hTight = buildRiverWithHill(50, 40, (x) => {
         if (x <= 24) return { b: 16, s: 0 };
@@ -336,15 +337,60 @@ function buildRiverWithHill(W, H, hillFn, opts) {
         return { b: 14, s: 0 };
     }, { width: 4, y: 20, bank: 'riverwalk', naturalize: 'high' });
     const pTight = JSON.parse(JSON.stringify(hTight.ctx.waterfallWizardPlan()));
-    assert.equal(pTight.valid, true, '1-row tight hill must never be blocked by High naturalize');
-    assert.equal(!!pTight.naturalized, false, '1-row tight hill gracefully stays straight');
+    assert.equal(pTight.valid, true, '1-row tight drop-off must be valid');
+    assert.equal(pTight.naturalized, true, '4-wide 1-row drop-off naturalizes by protruding interior tile(s)');
+    assert(pTight.approachTiles.length >= 1, 'Protruded tile(s) become upper-water approach tiles');
+    assert(pTight.dropTiles.some(t => t.x === 26), 'Front drop face placed on lower-river tile in front of protrusion');
     const tightNotice = hTight.getWfWin().widgets.find(w => w.name === 'waterfallNaturalizeNotice');
-    assert(tightNotice && tightNotice.isVisible === true, 'Tight 1-row hill with High naturalize shows notice in popup');
-    hTight.ctx.setWaterfallNaturalizeMode('off');
-    hTight.ctx.waterfallWizardSelections[0].naturalizeMode = 'off';
-    hTight.ctx.waterfallPreviewOpen();
-    const offNotice = hTight.getWfWin().widgets.find(w => w.name === 'waterfallNaturalizeNotice');
-    assert(offNotice && offNotice.isVisible === false, 'Notice hidden when Naturalize is Off');
+    assert(tightNotice && tightNotice.isVisible === false, 'Notice hidden when 1-row drop-off successfully naturalizes');
+    hTight.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(hTight.ctx.waterfallWizardSelections))[0].state, 'built',
+        '1-row naturalized waterfall builds cleanly: ' + hTight.logs.slice(-6).join(' | '));
+    const seedBeforeUndo = hTight.ctx.waterfallWizardSelections[0].naturalizeSeed;
+    hTight.ctx.waterfallWizardUndo();
+    const seedAfterUndo = hTight.ctx.waterfallWizardSelections[0].naturalizeSeed;
+    assert.notEqual(seedAfterUndo, seedBeforeUndo, 'Waterfall Undo must rotate naturalizeSeed so rebuilds roll a fresh random shape');
+
+    // Wide 1-row drop-off (width=8): High produces varied multi-group shapes + 2-tile juts into lower river,
+    // builds cleanly, and Undo restores raised lower-river tiles; Low produces varied widths at depth 1 only.
+    const hWideOne = buildRiverWithHill(55, 44, (x) => {
+        if (x <= 24) return { b: 16, s: 0 };
+        if (x === 25) return { b: 14, s: 12 };
+        return { b: 14, s: 0 };
+    }, { width: 8, y: 20, bank: 'riverwalk', naturalize: 'high' });
+    let sawDepth2 = false, sawMultiGroup = false, depth2Seed = null;
+    for (let seed = 10; seed <= 45; seed++) {
+        hWideOne.ctx.waterfallWizardSelections[0].naturalizeSeed = seed;
+        const pw = JSON.parse(JSON.stringify(hWideOne.ctx.waterfallWizardPlan()));
+        assert.equal(pw.valid, true, 'Wide 1-row High plan valid for seed=' + seed);
+        if (pw.approachTiles.some(t => t.x === 26)) { sawDepth2 = true; if (!depth2Seed) depth2Seed = seed; }
+        if (pw.naturalizeSummary && /[2-9] group\(s\)/.test(pw.naturalizeSummary)) sawMultiGroup = true;
+    }
+    assert(sawDepth2, 'Wide 1-row High must produce 2-tile juts into existing lower river');
+    assert(sawMultiGroup, 'Wide 1-row High must produce multi-group separated protrusions');
+    // Build a depth-2 plan and verify Undo restores the raised lower-river tile back to lower water Z
+    hWideOne.ctx.waterfallWizardSelections[0].naturalizeSeed = depth2Seed;
+    const pD2 = JSON.parse(JSON.stringify(hWideOne.ctx.waterfallWizardPlan()));
+    const raisedLower = pD2.approachTiles.find(t => t.x === 26);
+    const origLowerZ = hWideOne.ctx.getSurface(raisedLower.x, raisedLower.y).waterHeight;
+    hWideOne.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(hWideOne.ctx.waterfallWizardSelections))[0].state, 'built',
+        '1-row depth-2 waterfall builds cleanly: ' + hWideOne.logs.slice(-6).join(' | '));
+    assert(hWideOne.ctx.getSurface(raisedLower.x, raisedLower.y).waterHeight > origLowerZ, 'Depth-2 protrusion raised lower-river tile to upper water level');
+    hWideOne.ctx.waterfallWizardUndo();
+    assert.equal(hWideOne.ctx.getSurface(raisedLower.x, raisedLower.y).waterHeight, origLowerZ, 'Undo restores depth-2 raised lower-river tile back to original lower water level');
+
+    // Low mode on wide 1-row drop-off: stays depth 1 (never raises x=26) and varies protrusion counts > 1
+    hWideOne.ctx.waterfallWizardSelections[0].naturalizeMode = 'low';
+    let lowSawGt1 = false;
+    for (let seed = 10; seed <= 40; seed++) {
+        hWideOne.ctx.waterfallWizardSelections[0].naturalizeSeed = seed;
+        const pl = JSON.parse(JSON.stringify(hWideOne.ctx.waterfallWizardPlan()));
+        assert.equal(pl.valid, true, 'Wide 1-row Low plan valid for seed=' + seed);
+        assert(!pl.approachTiles.some(t => t.x === 26), '1-row Low must stay depth 1 (never raise lower river)');
+        if (pl.naturalizeMovedCols >= 2) lowSawGt1 = true;
+    }
+    assert(lowSawGt1, 'Wide 1-row Low must produce varied multi-tile protrusions across seeds');
 
     const hNarrow1 = buildRiverWithHill(55, 40, (x) => {
         if (x <= 24) return { b: 20, s: 0 };
@@ -355,6 +401,14 @@ function buildRiverWithHill(W, H, hillFn, opts) {
     }, { width: 1, y: 20, bank: 'riverwalk', naturalize: 'high' });
     const pNarrow1 = JSON.parse(JSON.stringify(hNarrow1.ctx.waterfallWizardPlan()));
     assert.equal(pNarrow1.valid, true, '1-tile-wide stream must never be blocked by High naturalize');
+    assert.equal(!!pNarrow1.naturalized, false, '1-tile-wide stream cannot naturalize');
+    const narrowNotice = hNarrow1.getWfWin().widgets.find(w => w.name === 'waterfallNaturalizeNotice');
+    assert(narrowNotice && narrowNotice.isVisible === true, '1-tile-wide stream with High naturalize shows tight notice');
+    hNarrow1.ctx.setWaterfallNaturalizeMode('off');
+    hNarrow1.ctx.waterfallWizardSelections[0].naturalizeMode = 'off';
+    hNarrow1.ctx.waterfallPreviewOpen();
+    const offNotice = hNarrow1.getWfWin().widgets.find(w => w.name === 'waterfallNaturalizeNotice');
+    assert(offNotice && offNotice.isVisible === false, 'Notice hidden when Naturalize is Off');
     assert.equal(!!pNarrow1.naturalized, false, '1-tile-wide stream gracefully stays straight');
 }
 
