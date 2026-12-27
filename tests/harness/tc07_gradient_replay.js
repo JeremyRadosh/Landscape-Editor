@@ -3,7 +3,7 @@
 // Runs production TC07 planner on the actual PRE .park surface export.
 // This is a bounded offline surface simulation, not an OpenRCT2 engine replay.
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const pluginPath=process.argv[2]||'src/water-wizard.js';
+const pluginPath=process.argv[2]||'src/landscape-editor.js';
 const terrainPath=process.argv[3]||'tests/legacy-park-lab/tc07-terrain.json';
 const testPath=process.argv[4]||'tests/fixtures/tc07_case.json';
 const source=fs.readFileSync(pluginPath,'utf8');

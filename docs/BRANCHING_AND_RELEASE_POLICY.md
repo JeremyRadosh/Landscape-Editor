@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Keep Water Wizard's accepted code reliable while allowing rapid, isolated development and frequent test builds. This policy is the agreed workflow; documenting it does not itself enable GitHub branch protection.
+Keep Landscape Editor's accepted code reliable while allowing rapid, isolated development and frequent test builds. This policy is the agreed workflow; documenting it does not itself enable GitHub branch protection.
 
 ## BRANCH — Branch management
 
@@ -16,7 +16,7 @@ Keep Water Wizard's accepted code reliable while allowing rapid, isolated develo
 
 - **BRANCH-02.01:** Propose changes to `main` using pull requests.
 - **BRANCH-02.02:** Run applicable automated regression tests before a change is eligible for acceptance. Failed required checks block promotion.
-- **BRANCH-02.03:** Deploy or commit the updated single-file `src/water-wizard.js` on the test branch for in-game review whenever a change requires OpenRCT2 acceptance.
+- **BRANCH-02.03:** Deploy or commit the updated single-file `src/landscape-editor.js` on the test branch for in-game review whenever a change requires OpenRCT2 acceptance.
 - **BRANCH-02.04:** Require explicit project-owner approval following in-game testing before merging plugin changes to `main`. Automated test success alone is insufficient.
 - **BRANCH-02.05:** Distinguish clearly between *ready for testing* and *accepted for release*.
 - **BRANCH-02.06:** Never automatically merge a plugin change solely because automated checks pass.
@@ -25,7 +25,7 @@ Keep Water Wizard's accepted code reliable while allowing rapid, isolated develo
 ## RELEASE — Versions and rollback
 
 - **BRANCH-03.01:** Create immutable version tags on `main` for accepted releases; do not use long-lived release branches.
-- **BRANCH-03.02:** Associate each accepted tag on `main` with the single unversioned `src/water-wizard.js` plugin file at that commit, with the matching version recorded in source metadata.
+- **BRANCH-03.02:** Associate each accepted tag on `main` with the single unversioned `src/landscape-editor.js` plugin file at that commit, with the matching version recorded in source metadata.
 - **BRANCH-03.03:** Allow multiple experimental/test builds from one temporary branch without tagging or promoting them as accepted releases.
 - **BRANCH-03.04:** Retain prior accepted tags and the designated known-good rollback for recovery.
 - **BRANCH-03.05:** Never infer that a version is accepted solely because it has passed automated tests or has been packaged.

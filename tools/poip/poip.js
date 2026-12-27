@@ -1,5 +1,5 @@
 // POIP — Park Object Inventory Probe v0.021
-// Independent scenery catalog for future Water Wizard landscaping recipes.
+// Independent scenery catalog for future Landscape Editor landscaping recipes.
 var POIP_CLASS="poip-catalog-window", POIP_TOOL="poip-pick-scenery";
 var POIP_KEY="poip.scenery.catalog.v1";
 var poipPage=0, poipEditingKey=null, poipEntries=[], poipCandidates=[], poipSelected=0, poipDescription="", poipStatus="Click Pick Scenery, then click a scenery tile.";

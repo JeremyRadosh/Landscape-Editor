@@ -1,6 +1,6 @@
 "use strict";
 /**
- * Static analysis quality gate for Water Wizard.
+ * Static analysis quality gate for Landscape Editor.
  * Uses ESLint's parser/scope analysis; never deletes source code.
  * Undefined references fail when newly introduced relative to the merge base.
  * Unused declarations are reported, not failed.
@@ -66,12 +66,22 @@ async function checkSource(currentPath, baseRef) {
     const relative = path.relative(process.cwd(), currentPath).replace(/\\/g, "/");
     // A renamed plugin still compares against its original path on the base branch.
     let baseline;
-    try {
-      baseline = cp.execFileSync("git", ["show", baseRef + ":" + relative], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 20 * 1024 * 1024 });
-    } catch (e) {
-      if (relative !== "src/water-wizard.js") throw e;
-      baseline = cp.execFileSync("git", ["show", baseRef + ":src/river-waterfall-builder.js"], { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 });
+    const candidates = [relative];
+    if (relative === "src/landscape-editor.js") {
+      candidates.push("src/water-wizard.js", "src/river-waterfall-builder.js");
+    } else if (relative === "src/water-wizard.js") {
+      candidates.push("src/river-waterfall-builder.js");
     }
+    let lastErr;
+    for (const cand of candidates) {
+      try {
+        baseline = cp.execFileSync("git", ["show", baseRef + ":" + cand], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 20 * 1024 * 1024 });
+        break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (baseline === undefined) throw lastErr;
     old = await analyze(baseline, currentPath);
   }
   const errors = ["no-undef", "no-unreachable", "parse-error"].flatMap(rule => newFindings(old, now, rule));
@@ -86,7 +96,7 @@ async function checkSource(currentPath, baseRef) {
   return { errors, unused };
 }
 if (require.main === module) {
-  const source = process.argv[2] || "src/water-wizard.js";
+  const source = process.argv[2] || "src/landscape-editor.js";
   const base = process.argv[3] || null;
   checkSource(source, base).catch(e => { console.error(e); process.exitCode = 1; });
 }

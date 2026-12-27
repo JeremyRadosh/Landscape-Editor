@@ -1,5 +1,5 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const src=fs.readFileSync('src/water-wizard.js','utf8');new Function(src);
+const src=fs.readFileSync('src/landscape-editor.js','utf8');new Function(src);
 const a=src.indexOf('    function dropBankExposure(plan){'),b=src.indexOf('    var result=null;',a);
 assert(a>=0&&b>a);
 const make=new Function('getSurface','axis','sign','waterOffsetForEdges','TERRAIN_BASE_STEP_Z','WATER_SURFACE_STEP_Z','waterfallGetWaterCorridor','riverIsOwnedTile',src.slice(a,b)+';return dropBankExposure;');
