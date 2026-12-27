@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9204 (TC23: allow up to innerRows stepped drops and prune exposed-side elevated waterfall tiles).
+// Landscape Editor — experimental v0.9205 (Unify Boardwalk & Waterfall wizards with Undo/Build/Build All and no auto-advance; remove double-confirm in Undo River picker).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9204";
+var PLUGIN_VERSION = "0.9205";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -16645,18 +16645,7 @@ function riverOpenUndoPickerV09147(index) {
                     var targetIdx = riverUndoPickerIndexV09147;
                     var target = riverUndoStackV09146[targetIdx];
                     if (!target || riverUndoOverlapBlockerV09147(targetIdx)) return;
-                    riverShowConfirmDialogV09147(
-                        'Undo River',
-                        'Are you sure you want to undo River #' + target.buildNumber + ' (' + target.styleLabel + ')?',
-                        'Terrain, water, waterfalls, paths, and trees will be reverted.',
-                        'Undo River',
-                        function () { riverUndoBuildAtIndexV09147(targetIdx, true); },
-                        function () {
-                            if (ui.getWindow(riverUndoPickerWindowClassV09147) && riverUndoStackV09146[riverUndoPickerIndexV09147]) {
-                                riverHighlightUndoRecordV09147(riverUndoStackV09146[riverUndoPickerIndexV09147]);
-                            }
-                        }
-                    );
+                    riverUndoBuildAtIndexV09147(targetIdx, true);
                 } },
             { type: 'button', name: 'riverUndoPickerPrevAction', x: 24, y: 126, width: 105, height: 24,
                 text: '<< Previous',
@@ -23259,7 +23248,7 @@ function boardwalkResolveSectionTilesV09138(sec) {
         for (var i = 0; i < boardwalkWizardSectionsV09138.length; i++) {
             var s = boardwalkWizardSectionsV09138[i];
             if (!s.isEndCap && s.strokeIdx === sec.strokeIdx &&
-                s.legIdx === sec.legIdx && s.side === sideChar && s.state !== 'skipped') {
+                s.legIdx === sec.legIdx && s.side === sideChar && s.state === 'built') {
                 return true;
             }
         }
@@ -23281,6 +23270,11 @@ function boardwalkPreviewHighlightV09138() {
         return;
     }
     var sec = boardwalkWizardSectionsV09138[boardwalkWizardIndexV09138];
+    if (sec && sec.state === 'built') {
+        ui.tileSelection.range = null;
+        ui.tileSelection.tiles = [];
+        return;
+    }
     var resolved = boardwalkResolveSectionTilesV09138(sec);
     var hl = [];
     for (var i = 0; i < resolved.length; i++) {
@@ -23355,6 +23349,10 @@ function boardwalkPlaceSectionV09138(section, onComplete) {
     var placedPathTiles = [], flatCount = 0, slopedCount = 0;
     var waterCoreSet = boardwalkWizardWaterCoreV09138;
     var sectionLabel = boardwalkWizardLabelV09138 + ' #' + section.id;
+    var undoSnapActive = (typeof riverActiveBuildUndoV09146 !== 'undefined' && riverActiveBuildUndoV09146) ? riverActiveBuildUndoV09146 : null;
+    var fpStart = undoSnapActive && Array.isArray(undoSnapActive.footpaths) ? undoSnapActive.footpaths.length : 0;
+    var wallStart = undoSnapActive && Array.isArray(undoSnapActive.walls) ? undoSnapActive.walls.length : 0;
+    var addStart = undoSnapActive && Array.isArray(undoSnapActive.footpathAdditions) ? undoSnapActive.footpathAdditions.length : 0;
     riverRunQueuedActionsV09129(resolvedTiles, 'footpathplace', function (job) {
         return {
             x: job.x * TILE_SIZE,
@@ -23379,21 +23377,28 @@ function boardwalkPlaceSectionV09138(section, onComplete) {
             ', failed=' + res.failed + (res.firstError ? (' [' + res.firstError + ']') : '') + ').', false);
         riverPlaceRiverwalkFencesV09129(sectionLabel, placedPathTiles, waterCoreSet, function () {
             riverPlaceRiverwalkFurnitureV09139(sectionLabel, placedPathTiles, function () {
+                var secUndoPaths = [];
+                var secUndoWalls = [];
+                var secUndoAdditions = [];
+                if (undoSnapActive) {
+                    if (Array.isArray(undoSnapActive.footpaths)) secUndoPaths = undoSnapActive.footpaths.slice(fpStart);
+                    if (Array.isArray(undoSnapActive.walls)) secUndoWalls = undoSnapActive.walls.slice(wallStart);
+                    if (Array.isArray(undoSnapActive.footpathAdditions)) secUndoAdditions = undoSnapActive.footpathAdditions.slice(addStart);
+                } else {
+                    for (var pi0 = 0; pi0 < placedPathTiles.length; pi0++) {
+                        var pt0 = placedPathTiles[pi0];
+                        secUndoPaths.push({ tx: pt0.x, ty: pt0.y, x: pt0.x * TILE_SIZE, y: pt0.y * TILE_SIZE, z: pt0.z });
+                    }
+                }
+                section.undoRecordV09205 = {
+                    footpaths: secUndoPaths,
+                    walls: secUndoWalls,
+                    footpathAdditions: secUndoAdditions
+                };
                 if (onComplete) onComplete(true, resolvedTiles.length);
             });
         });
     });
-}
-
-function boardwalkWizardAdvancePendingV09138(fromIdx) {
-    var len = boardwalkWizardSectionsV09138.length;
-    for (var i = fromIdx + 1; i < len; i++) {
-        if (boardwalkWizardSectionsV09138[i].state === 'pending') return i;
-    }
-    for (i = 0; i < fromIdx; i++) {
-        if (boardwalkWizardSectionsV09138[i].state === 'pending') return i;
-    }
-    return fromIdx;
 }
 
 function boardwalkWizardAddV09138() {
@@ -23407,21 +23412,81 @@ function boardwalkWizardAddV09138() {
         if (ok) {
             sec.state = 'built';
             var countLog = typeof placedLen === 'number' ? placedLen : sec.tiles.length;
-            log('BOARDWALK SECTION ' + (boardwalkWizardIndexV09138 + 1) + ' ADDED (' + countLog + ' tiles).');
-            boardwalkWizardIndexV09138 = boardwalkWizardAdvancePendingV09138(boardwalkWizardIndexV09138);
+            log('BOARDWALK SECTION ' + (boardwalkWizardIndexV09138 + 1) + ' BUILT (' + countLog + ' tiles).');
         }
         if (boardwalkWizardActiveV09138) boardwalkPreviewOpenV09138();
     });
 }
 
-function boardwalkWizardSkipV09138() {
+function boardwalkWizardUndoV09205() {
     if (!boardwalkWizardActiveV09138 || boardwalkWizardBusyV09138 || boardwalkWizardBatchActiveV09138) return;
     var sec = boardwalkWizardSectionsV09138[boardwalkWizardIndexV09138];
-    if (!sec || sec.state === 'built') return;
-    sec.state = 'skipped';
-    log('BOARDWALK SECTION ' + (boardwalkWizardIndexV09138 + 1) + ' SKIPPED.');
-    boardwalkWizardIndexV09138 = boardwalkWizardAdvancePendingV09138(boardwalkWizardIndexV09138);
+    if (!sec || sec.state !== 'built') return;
+    var rec = sec.undoRecordV09205 || { footpaths: [], walls: [], footpathAdditions: [] };
+    var addList = (rec.footpathAdditions || []).slice();
+    var wallList = (rec.walls || []).slice();
+    var fpList = (rec.footpaths || []).slice();
+    boardwalkWizardBusyV09138 = true;
     boardwalkPreviewOpenV09138();
+
+    function pruneFromRiverUndo(arrName, items, keyFn) {
+        if (typeof riverActiveBuildUndoV09146 === 'undefined' || !riverActiveBuildUndoV09146 ||
+            !Array.isArray(riverActiveBuildUndoV09146[arrName]) || !items.length) return;
+        var counts = {};
+        for (var i = 0; i < items.length; i++) {
+            var k = keyFn(items[i]);
+            counts[k] = (counts[k] || 0) + 1;
+        }
+        var kept = [];
+        var src = riverActiveBuildUndoV09146[arrName];
+        for (var j = 0; j < src.length; j++) {
+            var sk = keyFn(src[j]);
+            if (counts[sk] > 0) counts[sk]--;
+            else kept.push(src[j]);
+        }
+        riverActiveBuildUndoV09146[arrName] = kept;
+    }
+
+    function finishBoardwalkUndo() {
+        pruneFromRiverUndo('footpathAdditions', addList, function (a) { return a.tx + ',' + a.ty + ':' + a.z; });
+        pruneFromRiverUndo('walls', wallList, function (w) { return w.tx + ',' + w.ty + ':' + w.z + ':' + w.direction; });
+        pruneFromRiverUndo('footpaths', fpList, function (f) { return f.tx + ',' + f.ty + ':' + f.z; });
+        sec.state = 'pending';
+        sec.undoRecordV09205 = null;
+        boardwalkWizardBusyV09138 = false;
+        log('BOARDWALK SECTION ' + (boardwalkWizardIndexV09138 + 1) + ' UNDONE (paths=' + fpList.length + ', walls=' + wallList.length + ', additions=' + addList.length + ').');
+        if (boardwalkWizardActiveV09138) boardwalkPreviewOpenV09138();
+    }
+
+    if (typeof context === 'undefined' || !context || typeof context.executeAction !== 'function') {
+        finishBoardwalkUndo();
+        return;
+    }
+
+    var addAt = 0, wallAt = wallList.length - 1, fpAt = fpList.length - 1;
+    function stepFootpaths() {
+        if (fpAt < 0) { finishBoardwalkUndo(); return; }
+        var fp = fpList[fpAt--];
+        try {
+            context.executeAction('footpathremove', { x: fp.x, y: fp.y, z: fp.z }, function () { stepFootpaths(); });
+        } catch (_e) { stepFootpaths(); }
+    }
+    function stepWalls() {
+        if (wallAt < 0) { stepFootpaths(); return; }
+        var w = wallList[wallAt--];
+        var wEdge = typeof w.direction === 'number' ? w.direction : w.edge;
+        try {
+            context.executeAction('wallremove', { x: w.x, y: w.y, z: w.z, direction: wEdge }, function () { stepWalls(); });
+        } catch (_e) { stepWalls(); }
+    }
+    function stepAdditions() {
+        if (addAt >= addList.length) { stepWalls(); return; }
+        var ap = addList[addAt++];
+        try {
+            context.executeAction('footpathadditionremove', { x: ap.x, y: ap.y, z: ap.z }, function () { stepAdditions(); });
+        } catch (_e) { stepAdditions(); }
+    }
+    stepAdditions();
 }
 
 function boardwalkWizardAddAllV09138() {
@@ -23496,7 +23561,7 @@ function boardwalkPreviewOpenV09138() {
     var fenceObj = typeof riverResolveFenceV09128 === 'function' ? riverResolveFenceV09128() : null;
     var hasFence = !!(fenceObj && !fenceObj.isNone && typeof fenceObj.index === 'number' && fenceObj.index >= 0);
     var resolvedCount = boardwalkResolveSectionTilesV09138(sec).length;
-    var statusLabel = sec.state === 'built' ? 'Added' : (sec.state === 'skipped' ? 'Skipped' : sec.kindLabel);
+    var statusLabel = sec.state === 'built' ? 'Built' : sec.kindLabel;
     var detailText = statusLabel + ' - ' + resolvedCount + ' tile' + (resolvedCount === 1 ? '' : 's') +
         (hasFence ? ' (with fence)' : '');
     var uiArgs = {
@@ -23508,25 +23573,25 @@ function boardwalkPreviewOpenV09138() {
         widgets: [
             {
                 type: 'groupbox', x: 12, y: 19, width: 372, height: 112,
-                text: 'Add a boardwalk here? (' + (idx + 1) + ' of ' + sections.length + ')'
+                text: 'Build Boardwalk ' + (idx + 1) + ' of ' + sections.length
             },
             { type: 'groupbox', name: 'boardwalkInfoFrame', x: 42, y: 40, width: 312, height: 34, text: '' },
             { type: 'label', name: 'boardwalkSectionLabel', x: 50, y: 54, width: 296, height: 18, textAlign: 'centred', text: detailText },
             {
-                type: 'button', name: 'boardwalkAddAction', x: 24, y: 94, width: 105, height: 24,
-                text: boardwalkWizardBusyV09138 ? 'Adding...' : 'Add',
+                type: 'button', name: 'boardwalkUndoAction', x: 24, y: 94, width: 105, height: 24,
+                text: 'Undo',
+                isDisabled: locked || sec.state !== 'built',
+                onClick: boardwalkWizardUndoV09205
+            },
+            {
+                type: 'button', name: 'boardwalkAddAction', x: 144, y: 94, width: 105, height: 24,
+                text: boardwalkWizardBusyV09138 ? 'Building...' : 'Build',
                 isDisabled: locked || sec.state === 'built' || !resolvedCount,
                 onClick: boardwalkWizardAddV09138
             },
             {
-                type: 'button', name: 'boardwalkSkipAction', x: 144, y: 94, width: 105, height: 24,
-                text: 'Skip',
-                isDisabled: locked || sec.state === 'built' || sec.state === 'skipped',
-                onClick: boardwalkWizardSkipV09138
-            },
-            {
                 type: 'button', name: 'boardwalkAddAllAction', x: 264, y: 94, width: 105, height: 24,
-                text: 'Add All',
+                text: 'Build All',
                 isDisabled: locked || !pendingCount,
                 onClick: boardwalkWizardAddAllV09138
             },

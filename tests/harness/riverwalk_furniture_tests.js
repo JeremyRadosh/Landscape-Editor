@@ -308,7 +308,7 @@ function btn(win, text) {
     assert(bw, 'Boardwalk Wizard must open');
     assert.equal(h.additionsPlaced.length, 0, 'Must not place furniture before Add is clicked');
 
-    btn(bw, 'Add').onClick(); // Accept North bank (rows y=14 & y=13)
+    btn(bw, 'Build').onClick(); // Accept North bank (rows y=14 & y=13)
     assert(h.additionsPlaced.length > 0, 'Accepted boardwalk section must receive furniture');
     assert(h.additionsPlaced.every(a => a.y / 32 <= 14), 'Only accepted North bank must receive furniture');
     const uniqueTileKeys = new Set();
@@ -320,9 +320,7 @@ function btn(win, text) {
     const yRows = new Set(h.additionsPlaced.map(a => a.y / 32));
     assert(yRows.has(14) && yRows.has(13), 'Edge=2 North bank must populate both water-edge (y=14) and outer-edge (y=13)');
 
-    // Skip remaining sections and finish
-    const remain = h.ctx.boardwalkWizardSectionsV09138.length - 1;
-    for (let s = 0; s < remain; s++) btn(h.getBwWin(), 'Skip').onClick();
+    // Leave remaining sections unbuilt and finish
     btn(h.getBwWin(), 'Done').onClick();
     assert.equal(h.additionsPlaced.every(a => a.y / 32 <= 14), true, 'Skipped banks must remain furniture-free');
 }
