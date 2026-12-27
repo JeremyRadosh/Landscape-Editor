@@ -363,7 +363,7 @@ function confirmDialog(h, accept = true) {
 // Test 1: Flat Forest river build -> Undo River confirm Cancel preserves build -> confirm Undo reverts + zero stale highlight
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
 
     // Place unrelated pre-existing tree & wall beside the river path (must survive Undo River)
     h.tiles[18][10].elements.push({ type: 'small_scenery', object: 11, baseZ: 14 * 8, quadrant: 2 });
@@ -456,7 +456,7 @@ function confirmDialog(h, accept = true) {
     const h = createHarness({
         heightAt: (x) => (x <= 18 ? 22 : (x <= 24 ? 22 - (x - 18) * 2 : 10))
     });
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const initial = h.snapshotSurfaces();
 
     h.ctx.riverWidth = 2;
@@ -540,7 +540,7 @@ function confirmDialog(h, accept = true) {
     const h = createHarness({
         heightAt: (x) => (x <= 18 ? 22 : (x <= 24 ? 22 - (x - 18) * 2 : 10))
     });
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const initial = h.snapshotSurfaces();
 
     h.ctx.riverWidth = 2;
@@ -587,7 +587,7 @@ function confirmDialog(h, accept = true) {
 // Test 4: Preflight failure does not push to stack, up to 3 builds LIFO, map.change clears undo stack
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const mainWin = h.ui.getWindow('river-waterfall-builder');
 
     // Too short path -> popup error, stack stays empty
@@ -646,7 +646,7 @@ function confirmDialog(h, accept = true) {
 // Test 5: Option B Multi-River Picker — browse Previous/Next with live highlight switch, out-of-order non-overlapping undo, zero stale highlight
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const initial = h.snapshotSurfaces();
     const mainWin = h.ui.getWindow('river-waterfall-builder');
 
@@ -776,7 +776,7 @@ function confirmDialog(h, accept = true) {
 // Test 6: Option B Overlap Safety Guard blocks overlapping older river until newer river is undone
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const initial = h.snapshotSurfaces();
     const mainWin = h.ui.getWindow('river-waterfall-builder');
 
@@ -845,7 +845,7 @@ function confirmDialog(h, accept = true) {
 // Test 7: Confirmation prompts on destructive Clear buttons (Path Clear + Tree Picker Clear)
 {
     const h = createHarness();
-    h.menuItems['Water Wizard']();
+    h.menuItems['Landscape Editor']();
     const mainWin = h.ui.getWindow('river-waterfall-builder');
 
     h.ctx.riverPoints = [{ x: 10, y: 10 }, { x: 14, y: 10 }];
