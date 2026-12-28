@@ -127,9 +127,10 @@ function buildSandbox(smallSceneryObjects, W = 50, H = 40) {
         { index: 8, identifier: 'zeemaji.scenery_small.tpm_remap', name: 'Palm Tree', flags: FLAG_TREE } // quarter-tile
     ];
     const h = buildSandbox(mixed);
-    const found = JSON.parse(JSON.stringify(h.ctx.riverFindPalmTreeObjectsV09123()));
-    assert.deepEqual(found.map(o => o.index), [6, 7, 8],
-        'Must prefer Fidwell/custom palm trees and exclude non-tree cabana/baths & conifer');
+    const found = JSON.parse(JSON.stringify(h.ctx.riverGetAvailableTreesV09140('tropical')));
+    assert.deepEqual(found.slice(0, 3).map(o => o.index), [6, 7, 8],
+        'Must prefer Fidwell/custom palm trees first and exclude non-tree cabana/baths');
+    assert.equal(found.some(o => o.index === 3 || o.index === 4 || o.index === 5), false, 'Must exclude non-tree cabana/baths');
     assert.equal(found[0].fullTile, true);
     assert.equal(found[2].fullTile, false, 'Quarter-tile palm flag must be detected');
 }
@@ -143,24 +144,11 @@ function buildSandbox(smallSceneryObjects, W = 50, H = 40) {
         { index: 13, identifier: 'rct2ww.scenery_small.sbh3plm1', name: 'Palm Tree', flags: FLAG_TREE | FLAG_FULL }
     ];
     const h = buildSandbox(stockOnly);
-    const found = JSON.parse(JSON.stringify(h.ctx.riverFindPalmTreeObjectsV09123()));
+    const found = JSON.parse(JSON.stringify(h.ctx.riverGetAvailableTreesV09140('tropical')));
     assert.deepEqual(found.map(o => o.index), [10, 11, 13], 'Must fall back to stock palms while ignoring Cabana Porch');
 }
 
-function maxCollinearCount(group) {
-    const xs = new Map(), ys = new Map(), d1 = new Map(), d2 = new Map();
-    let best = 0;
-    for (const p of group) {
-        const cx = (xs.get(p.x) || 0) + 1; xs.set(p.x, cx);
-        const cy = (ys.get(p.y) || 0) + 1; ys.set(p.y, cy);
-        const c1 = (d1.get(p.x - p.y) || 0) + 1; d1.set(p.x - p.y, c1);
-        const c2 = (d2.get(p.x + p.y) || 0) + 1; d2.set(p.x + p.y, c2);
-        best = Math.max(best, cx, cy, c1, c2);
-    }
-    return best;
-}
-
-// 3. Clustering (strictly 1, 3, or 5 adjacent non-linear tiles), density ratios (1/15, 1/10, 1/5), rotation, colours
+// 3. Anti-line cluster validator (strictly 1, 3, or 5 adjacent non-linear tiles)
 {
     const h = buildSandbox([]);
     // Direct rule checks for anti-line validator
@@ -171,83 +159,6 @@ function maxCollinearCount(group) {
     assert.equal(h.ctx.riverIsValidPalmClusterV09123([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }]), true, 'L-shaped 3-cluster must be accepted');
     assert.equal(h.ctx.riverIsValidPalmClusterV09123([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 1, y: 1 }]), false, '5-cluster with 4 in a line must be rejected');
     assert.equal(h.ctx.riverIsValidPalmClusterV09123([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 1 }]), true, '5-cluster with max 3 in a line must be accepted');
-
-    const edgeTiles = [];
-    for (let x = 0; x < 30; x++) for (let y = 0; y < 5; y++) edgeTiles.push({ x, y, slope: 0 }); // 150 edge tiles
-    const palms = [
-        { index: 6, identifier: 'fidwell.v2.scenery_small.th1', fullTile: true, requiresFlat: false },
-        { index: 8, identifier: 'zeemaji.scenery_small.tpm_remap', fullTile: false, requiresFlat: false }
-    ];
-
-    let saw3 = 0, saw5 = 0;
-    for (const [density, expectedRatio, expectedTarget] of [
-        ['low', 15, 10],
-        ['medium', 10, 15],
-        ['high', 5, 30]
-    ]) {
-        for (let seedOffset = 0; seedOffset < 10; seedOffset++) {
-            const plan = JSON.parse(JSON.stringify(
-                h.ctx.riverPlanTropicalPalmsV09123(edgeTiles, palms, density, makeDeterministicRng(42 + expectedTarget + seedOffset * 97))
-            ));
-            assert.equal(plan.tilesPerTree, expectedRatio);
-            assert.equal(plan.targetCount, expectedTarget);
-            assert.equal(plan.placements.length, expectedTarget, `Density ${density} should place ${expectedTarget} trees on 150 tiles`);
-            // Every cluster size must be strictly 1, 3, or 5, connected, and obey anti-line limits
-            let offset = 0;
-            for (const sz of plan.clusters) {
-                assert([1, 3, 5].includes(sz), `Cluster size must be 1, 3, or 5; got ${sz}`);
-                const slice = plan.placements.slice(offset, offset + sz);
-                offset += sz;
-                if (sz === 3) {
-                    saw3++;
-                    assert(maxCollinearCount(slice) <= 2,
-                        `3-tree cluster cannot be 3 in a line; got ${JSON.stringify(slice.map(p => [p.x, p.y]))}`);
-                } else if (sz === 5) {
-                    saw5++;
-                    assert(maxCollinearCount(slice) <= 3,
-                        `5-tree cluster cannot have >3 in a line; got ${JSON.stringify(slice.map(p => [p.x, p.y]))}`);
-                }
-                if (sz > 1) {
-                    const visited = new Set([0]);
-                    const queue = [0];
-                    while (queue.length) {
-                        const cur = slice[queue.shift()];
-                        for (let j = 0; j < slice.length; j++) {
-                            if (visited.has(j)) continue;
-                            if (Math.max(Math.abs(cur.x - slice[j].x), Math.abs(cur.y - slice[j].y)) <= 1) {
-                                visited.add(j);
-                                queue.push(j);
-                            }
-                        }
-                    }
-                    assert.equal(visited.size, sz, `Cluster of ${sz} must consist of adjacent tiles`);
-                }
-            }
-            // Verify natural colours (never black=0) and valid direction/quadrant
-            for (const p of plan.placements) {
-                assert([0, 1, 2, 3].includes(p.direction), 'Direction must be 0..3');
-                assert([13, 15, 16].includes(p.primaryColour), 'Leaf colour must be natural green');
-                assert([23, 24].includes(p.secondaryColour), 'Trunk colour must be natural brown');
-                if (p.objectIndex === 6) assert.equal(p.quadrant, 0, 'Full-tile palm must use quadrant 0');
-                else assert([0, 1, 2, 3].includes(p.quadrant), 'Quarter-tile palm must use quadrant 0..3');
-            }
-        }
-    }
-    assert(saw3 > 0 && saw5 > 0, `Expected non-linear 3-clusters (${saw3}) and 5-clusters (${saw5}) on a 2D Edge band`);
-
-    // Narrow 1-tile-wide straight strips (Edge=1): never form illegal 3-in-a-line or 5-in-a-line clusters
-    const straightHorizontal = [];
-    for (let x = 0; x < 30; x++) straightHorizontal.push({ x, y: 0, slope: 0 });
-    const straightDiag = [];
-    for (let i = 0; i < 30; i++) straightDiag.push({ x: i, y: i, slope: 0 });
-    for (const strip of [straightHorizontal, straightDiag]) {
-        const plan = JSON.parse(JSON.stringify(
-            h.ctx.riverPlanTropicalPalmsV09123(strip, palms, 'high', makeDeterministicRng(777))
-        ));
-        for (const sz of plan.clusters) {
-            assert.equal(sz, 1, `1-tile straight strip must fall back to single trees, never straight-line group of ${sz}`);
-        }
-    }
 }
 
 // 4. End-to-end river build: Tropical Beach + Edge=3 places palms ONLY in dry Edge tiles; Edge=0 places 0 palms
