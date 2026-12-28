@@ -201,4 +201,180 @@ function smoothYShoreCell(y, deepLo, deepHi) {
     assert.equal(s.ui.tileSelection.tiles.length, bedCount, 'Bed-only highlight must only show painted riverbed');
 }
 
+// Test 4 (v0.9206): Direct waterfall bridge between two existing lakes next to a vertical cliff
+// bypasses upper-zone slope re-excavation when all dry painted bed tiles are reserved waterfall lip tiles.
+{
+    const W = 30, H = 30;
+    const h = createHarness(W, H, (x, y) => {
+        if (x <= 10 || x >= 19) return { b: 50, s: 0, w: 0 }; // Tall sheer cliff walls flanking the gorge
+        if (y <= 14) return { b: 36, s: 0, w: 320 }; // Upper lake (water Z=320)
+        if (y === 15) return { b: 40, s: 0, w: 0 };  // Narrow 1-tile dry ridge / dam
+        return { b: 32, s: 0, w: 288 };              // Lower lake (water Z=288)
+    });
+    const s = h.sandbox;
+    s.riverWidth = 3;
+    s.riverDepth = 3;
+    s.waterLevel = 2;
+    s.landscapingWidth = 0;
+    s.generateWater = true;
+    s.selectedBankType = 'gentle_slope';
+    s.riverPoints = [];
+    for (let y = 11; y <= 19; y++) s.riverPoints.push({ x: 14, y });
+    s.riverStrokeStarts = [0];
+
+    const bed = s.getPaintedRiverbedTiles();
+    const auth = s.waterfallGetAuthorizedFootprint();
+    const plan = s.rwbWaterJoinV9012Plan(bed, { allowedTiles: auth });
+    assert.equal(plan.mode, 'water_join_v9012', 'Direct waterfall bridge next to cliff must succeed: ' + (plan && plan.error));
+    assert.equal(plan.changes.length, 0, 'Direct bridge must not re-excavate existing upper lake');
+    assert.equal(plan.waters.length, 0, 'Direct bridge must not place non-waterfall water');
+    assert.ok(plan.reservedBed.length >= 3, 'Dry ridge tiles must be reserved for Waterfall Wizard');
+    assert.equal(plan.stats.protectedDrop, true, 'Protected drop flag must be set');
+    let applied = null;
+    s.rwbWaterJoinV9012Apply(plan, (r) => { applied = r; });
+    assert.equal(applied && applied.success, true, 'Direct bridge apply must succeed cleanly');
+}
+
+// Test 5 (v0.9206): Waterfall bridge across a 3-tile dry ridge (1 upper dry row + 2 reserved lip rows)
+// where the upper lake is flanked by sheer rocky cliffs and Edge=5: must not pull deep upper-lake
+// cliff walls into scope or propagate a raise wave across the lake.
+{
+    const W = 34, H = 34;
+    const h = createHarness(W, H, (x, y) => {
+        if (y <= 7 || x <= 10 || x >= 21) return { b: 50, s: 0, w: 0 }; // Sheer cliffs around upper lake
+        if (y <= 14) return { b: 36, s: 0, w: 320 }; // Upper lake (water Z=320)
+        if (y <= 17) return { b: 40, s: 0, w: 0 };   // 3-tile dry ridge (y=15 upper dry, y=16..17 fall lip)
+        return { b: 32, s: 0, w: 288 };              // Lower lake (water Z=288)
+    });
+    const s = h.sandbox;
+    s.riverWidth = 3;
+    s.riverDepth = 3;
+    s.waterLevel = 2;
+    s.landscapingWidth = 5;
+    s.generateWater = true;
+    s.selectedBankType = 'gentle_slope';
+    s.riverPoints = [];
+    for (let y = 9; y <= 21; y++) s.riverPoints.push({ x: 15, y });
+    s.riverStrokeStarts = [0];
+
+    const bed = s.getPaintedRiverbedTiles();
+    const auth = s.waterfallGetAuthorizedFootprint();
+    const plan = s.rwbWaterJoinV9012Plan(bed, { allowedTiles: auth });
+    assert.equal(plan.mode, 'water_join_v9012', '3-tile ridge bridge next to sheer cliff must succeed: ' + (plan && plan.error));
+    assert.ok(plan.reservedBed.length >= 3, 'Lower lip tiles must be reserved for Waterfall Wizard');
+    assert.equal(plan.stats.protectedDrop, true);
+    let applied = null;
+    s.rwbWaterJoinV9012Apply(plan, (r) => { applied = r; });
+    assert.equal(applied && applied.success, true, '3-tile ridge bridge apply must succeed');
+}
+
+// Test 6 (v0.9206): Narrow sheer-cliff gorge where the painted bed directly abuts a vertical
+// rock wall (bank cells retire -> clean retaining perimeter cliff step, 0 interior seams).
+{
+    const W = 30, H = 30;
+    const h = createHarness(W, H, (x, y) => {
+        if (x <= 13 || x >= 17) return { b: 50, s: 0, w: 0 }; // Sheer rock walls right next to 3-tile channel (x=14..16)
+        if (y <= 12) return { b: 36, s: 0, w: 320 }; // Upper lake
+        if (y <= 15) return { b: 40, s: 0, w: 0 };   // 3-tile dry ridge inside the sheer gorge
+        return { b: 32, s: 0, w: 288 };              // Lower lake
+    });
+    const s = h.sandbox;
+    s.riverWidth = 3;
+    s.riverDepth = 3;
+    s.waterLevel = 2;
+    s.landscapingWidth = 5;
+    s.generateWater = true;
+    s.selectedBankType = 'gentle_slope';
+    s.riverPoints = [];
+    for (let y = 10; y <= 18; y++) s.riverPoints.push({ x: 15, y });
+    s.riverStrokeStarts = [0];
+
+    const bed = s.getPaintedRiverbedTiles();
+    const auth = s.waterfallGetAuthorizedFootprint();
+    const plan = s.rwbWaterJoinV9012Plan(bed, { allowedTiles: auth });
+    assert.equal(plan.mode, 'water_join_v9012', 'Sheer-gorge waterfall bridge must succeed: ' + (plan && plan.error));
+    assert.ok(plan.reservedBed.length >= 3, 'Lower lip tiles must be reserved for Waterfall Wizard');
+    let applied = null;
+    s.rwbWaterJoinV9012Apply(plan, (r) => { applied = r; });
+    assert.equal(applied && applied.success, true, 'Sheer-gorge waterfall bridge apply must succeed');
+}
+
+// Test 7 (v0.9206): Same-level Z=320 <-> Z=320 join across a rocky ridge flanked by sheer cliffs:
+// retired rocky bank cells must NOT pin the painted riverbed corners above water level,
+// so the full 3-tile-wide channel is excavated and watered across the entire ridge.
+{
+    const W = 30, H = 30;
+    const h = createHarness(W, H, (x, y) => {
+        if (x <= 13 || x >= 17) return { b: 48, s: 0, w: 0 }; // Sheer rocky walls right next to 3-tile channel
+        if (y <= 12 || y >= 16) return { b: 36, s: 0, w: 320 }; // Two pools at same Z=320
+        return { b: 40, s: 0, w: 0 }; // 3-tile rocky ridge at water level (40*8=320)
+    });
+    const s = h.sandbox;
+    s.riverWidth = 3;
+    s.riverDepth = 3;
+    s.waterLevel = 2;
+    s.landscapingWidth = 5;
+    s.generateWater = true;
+    s.selectedBankType = 'gentle_slope';
+    s.riverPoints = [];
+    for (let y = 10; y <= 18; y++) s.riverPoints.push({ x: 15, y });
+    s.riverStrokeStarts = [0];
+
+    const bed = s.getPaintedRiverbedTiles();
+    const auth = s.waterfallGetAuthorizedFootprint();
+    const plan = s.rwbWaterJoinV9012Plan(bed, { allowedTiles: auth });
+    assert.equal(plan.mode, 'water_join_v9012', 'Same-level rocky ridge join must succeed: ' + (plan && plan.error));
+    let applied = null;
+    s.rwbWaterJoinV9012Apply(plan, (r) => { applied = r; });
+    assert.equal(applied && applied.success, true, 'Same-level rocky ridge join apply must succeed');
+    for (let y = 13; y <= 15; y++) {
+        for (let x = 14; x <= 16; x++) {
+            const cell = h.getCell(x, y);
+            assert.equal(cell.waterHeight, 320, `Full-width ridge tile (${x},${y}) must be watered at Z=320`);
+            assert.ok(cell.baseHeight < 40, `Full-width ridge tile (${x},${y}) must be dug below water level`);
+        }
+    }
+}
+
+// Test 8 (v0.9206): Same-level Z=320 join next to a lower dry valley (b=32) on one side:
+// must NOT spill floating Z=320 water into the lower valley or onto uncontained cliff-edge banks.
+{
+    const W = 30, H = 30;
+    const h = createHarness(W, H, (x, y) => {
+        if (x <= 12) return { b: 32, s: 0, w: 0 };     // Lower dry valley below water level (32*8=256 < 320)
+        if (x === 13) return { b: 40, s: 0, w: 0 };    // Narrow 1-tile retaining ridge above the valley
+        if (x >= 17) return { b: 48, s: 0, w: 0 };     // Tall cliff on the opposite side
+        if (y <= 12 || y >= 16) return { b: 36, s: 0, w: 320 }; // Two pools at Z=320
+        return { b: 40, s: 0, w: 0 };                  // 3-tile ridge between the two pools
+    });
+    const s = h.sandbox;
+    s.riverWidth = 3;
+    s.riverDepth = 3;
+    s.waterLevel = 2;
+    s.landscapingWidth = 3;
+    s.generateWater = true;
+    s.selectedBankType = 'gentle_slope';
+    s.riverPoints = [];
+    for (let y = 10; y <= 18; y++) s.riverPoints.push({ x: 15, y });
+    s.riverStrokeStarts = [0];
+
+    const bed = s.getPaintedRiverbedTiles();
+    const auth = s.waterfallGetAuthorizedFootprint();
+    const plan = s.rwbWaterJoinV9012Plan(bed, { allowedTiles: auth });
+    assert.equal(plan.mode, 'water_join_v9012', 'Valley-edge ridge join must succeed: ' + (plan && plan.error));
+    let applied = null;
+    s.rwbWaterJoinV9012Apply(plan, (r) => { applied = r; });
+    assert.equal(applied && applied.success, true, 'Valley-edge ridge join apply must succeed');
+    for (let y = 10; y <= 18; y++) {
+        for (let x = 10; x <= 13; x++) {
+            assert.equal(h.getCell(x, y).waterHeight, 0, `Valley/retaining-rim tile (${x},${y}) must NOT receive spillover water`);
+        }
+    }
+    for (let y = 13; y <= 15; y++) {
+        for (let x = 14; x <= 16; x++) {
+            assert.equal(h.getCell(x, y).waterHeight, 320, `Channel tile (${x},${y}) must still be watered at Z=320`);
+        }
+    }
+}
+
 console.log('diagonal_corner_relief_tests PASS');

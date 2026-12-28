@@ -552,20 +552,25 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     assert.equal(hLegacyCliffs.ctx.selectedBankType, 'gentle_slope');
     assert.equal(hLegacyCliffs.ctx.landscapingOptions.cliffs, false);
 
-    // Switch Bank to Boardwalk on Water tab (dismiss missing-item info notice) and open Boardwalk in Styles tab (422px tall)
+    // Switch Bank to Boardwalk on Water tab (dismiss missing-item info notice), check Auto-straighten on Water tab, then open Boardwalk in Styles tab (438px tall)
     win.findWidget('riverBankTypeDropdown').onChange(1); // Boardwalk -> Riverwalk
     const rwInfo = h.ui.getWindow('rwb-style-info-dialog');
     if (rwInfo) rwInfo.findWidget('infoOkButton').onClick();
     assert.equal(win.height, 488);
-    const edRw = openStylesTabForStyle(win, 'Boardwalk', 'Riverwalk');
-    assert.equal(edRw.height, 438, 'Styles tab for Boardwalk must measure 438px cleanly');
-    assert.equal(edRw.findWidget('riverwalkStraightenLabel').isVisible, true, 'Auto-straighten label must appear for Riverwalk');
-    const straightenDd = edRw.findWidget('riverwalkStraightenDropdown');
-    assert.equal(straightenDd.isVisible, true, 'Auto-straighten dropdown must appear for Riverwalk');
+    assert.equal(win.findWidget('riverwalkStraightenLabel').isDisabled, false, 'Auto-straighten label must be enabled for Boardwalk + Freehand Drag');
+    const straightenDd = win.findWidget('riverwalkStraightenDropdown');
+    assert.equal(straightenDd.isDisabled, false, 'Auto-straighten dropdown must be enabled for Boardwalk + Freehand Drag');
     assert.deepEqual(Array.from(straightenDd.items), ['Strong', 'Medium', 'Low', 'Off']);
     assert.equal(straightenDd.selectedIndex, 0, 'Pre-populated Riverwalk Auto-straighten defaults to Strong (index 0)');
     straightenDd.onChange(2); // Low
-    assert.equal(edRw.findWidget('riverwalkStraightenDropdown').selectedIndex, 2);
+    assert.equal(win.findWidget('riverwalkStraightenDropdown').selectedIndex, 2);
+    win.findWidget('drawModeDropdown').onChange(1); // Point-to-Point
+    assert.equal(win.findWidget('riverwalkStraightenDropdown').isDisabled, true, 'Auto-straighten must disable in Point-to-Point mode');
+    win.findWidget('drawModeDropdown').onChange(0); // Back to Freehand Drag
+    assert.equal(win.findWidget('riverwalkStraightenDropdown').isDisabled, false, 'Auto-straighten must re-enable in Freehand Drag mode');
+    const edRw = openStylesTabForStyle(win, 'Boardwalk', 'Riverwalk');
+    assert.equal(edRw.height, 438, 'Styles tab for Boardwalk must measure 438px cleanly');
+    assert.equal(edRw.findWidget('riverwalkStraightenDropdown'), null, 'Auto-straighten dropdown must not appear on Styles tab');
     assert.equal(edRw.findWidget('sceneryTreeDensityDropdown').isVisible, false, 'Tree density dropdown must hide for Boardwalk');
     assert.equal(edRw.findWidget('sceneryShrubDensityDropdown').isVisible, false, 'Shrub density dropdown must hide for Boardwalk');
     assert.equal(edRw.findWidget('canalWallStyleLabel').isVisible, true);
@@ -745,7 +750,10 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     assert.equal(edReload.findWidget('riverwalkFencePrimaryColourPicker').colour, 14, 'Persisted fence primary colour must reload');
     assert.equal(hReload.ctx.riverwalkFenceSecondaryColour, 19, 'Persisted fence secondary colour must reload');
     assert.equal(hReload.ctx.riverwalkFenceTertiaryColour, 7, 'Persisted fence tertiary colour must reload');
-    assert.equal(edReload.findWidget('riverwalkStraightenDropdown').selectedIndex, 2, 'Persisted Auto-straighten Low must reload');
+    assert.equal(hReload.ctx.riverwalkStraightenMode, 'low', 'Persisted Auto-straighten Low must reload');
+    winReload.tabIndex = 0;
+    assert.equal(winReload.findWidget('riverwalkStraightenDropdown').selectedIndex, 2, 'Persisted Auto-straighten Low must reload on Water tab');
+    winReload.tabIndex = 3;
 
     // Switching Fence back to "None" cleanly restores the "None" preview image and clears persisted fence ID
     edReload.findWidget('riverwalkFenceStyleButton').onClick();
