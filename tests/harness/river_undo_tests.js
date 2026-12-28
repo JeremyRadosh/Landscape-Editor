@@ -376,7 +376,7 @@ function confirmDialog(h, accept = true) {
     h.ctx.riverDepth = 3;
     h.ctx.waterLevel = 2;
     h.ctx.landscapingWidth = 2;
-    h.ctx.setLandscapingDensity('high');
+    h.ctx.setSceneryGroupDensityV09152('forest', 'trees', 'high');
     h.ctx.setLandscapingOption('lushVegetation', true);
     h.ctx.selectedForestTrees = [{ id: 'rct2.scenery_small.tcf', primaryColour: 13, secondaryColour: 24, tertiaryColour: 16 }];
 
