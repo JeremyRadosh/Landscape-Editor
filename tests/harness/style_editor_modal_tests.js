@@ -285,11 +285,11 @@ function createHarness(opts) {
     h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
 
-    // Open Styles tab, switch Type to Boardwalk (1), tweak Auto-straighten=Low, click Save As...
+    // Open Styles tab, switch Type to Boardwalk (1), click Save As...
     win.tabIndex = 3;
     win.findWidget('stylesTabCategoryDropdown').onChange(1); // Boardwalk -> Riverwalk
     assert.equal(win.height, 438, 'Styles tab height in Boardwalk mode is 438px');
-    win.findWidget('riverwalkStraightenDropdown').onChange(2); // Low
+    assert.equal(win.findWidget('riverwalkStraightenDropdown'), null, 'Auto-straighten moved out of Styles tab');
     win.findWidget('stylesTabSaveAsButton').onClick();
 
     const saveAsWin = h.ui.getWindow('rwb-style-save-as');
@@ -312,7 +312,7 @@ function createHarness(opts) {
     assert.equal(h.ui.getWindow('rwb-style-save-as'), null, 'Save As popup closes immediately');
     assert.deepEqual(Array.from(win.findWidget('stylesTabStyleDropdown').items), ['Alpha Canal', 'Riverwalk']);
     assert.equal(win.findWidget('stylesTabDeleteButton').isDisabled, false, 'Custom style enables trash Delete button');
-    assert.equal(h.ctx.riverFindStyleByIdV09163('riverwalk').straightenMode, 'strong', 'Built-in Riverwalk remains Strong');
+    assert.equal(h.ctx.riverFindStyleByIdV09163('riverwalk').name, 'Riverwalk', 'Built-in Riverwalk remains intact');
 
     // Turn Auto-save OFF on Water tab, tweak riverWidth (4 -> 5), create "Beta Canal" on Styles tab -> riverWidth 4 stays intact!
     win.tabIndex = 0;
