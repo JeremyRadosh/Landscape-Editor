@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9206 (Move Auto-straighten to Water Features, Freehand Drag only; fix Water-Join direct waterfall bridge & wet-bed cliff retry).
+// Landscape Editor — experimental v0.9207 (Always rasterize Boardwalk/Riverwalk canals with right-angle square corners, including Point-to-Point and Straighten=Off).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9206";
+var PLUGIN_VERSION = "0.9207";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -18739,8 +18739,8 @@ function riverStraightenRiverwalkStrokeV09125(points, modeOverride) {
     return clean;
 }
 
-function riverRasterizeRiverwalkTilesV09125(points, width, includeSlopes) {
-    var vertices = riverStraightenRiverwalkStrokeV09125(points);
+function riverRasterizeRiverwalkTilesV09125(points, width, includeSlopes, skipStraighten) {
+    var vertices = skipStraighten ? (points ? points.slice() : []) : riverStraightenRiverwalkStrokeV09125(points);
     var result = [];
     if (vertices.length < 2) return result;
     var size = getMapSize();
@@ -18751,12 +18751,11 @@ function riverRasterizeRiverwalkTilesV09125(points, width, includeSlopes) {
     var pos = Math.floor(width / 2);
     var rows = [];
     var minY = size.y, maxY = -1, minX = size.x, maxX = -1;
-    for (var i = 0; i < vertices.length - 1; i++) {
-        var a = vertices[i], b = vertices[i + 1];
-        var x1 = clamp(Math.min(a.x, b.x) - neg, minBound, maxBoundX);
-        var x2 = clamp(Math.max(a.x, b.x) + pos, minBound, maxBoundX);
-        var y1 = clamp(Math.min(a.y, b.y) - neg, minBound, maxBoundY);
-        var y2 = clamp(Math.max(a.y, b.y) + pos, minBound, maxBoundY);
+    function stampRect(ax, ay, bx, by) {
+        var x1 = clamp(Math.min(ax, bx) - neg, minBound, maxBoundX);
+        var x2 = clamp(Math.max(ax, bx) + pos, minBound, maxBoundX);
+        var y1 = clamp(Math.min(ay, by) - neg, minBound, maxBoundY);
+        var y2 = clamp(Math.max(ay, by) + pos, minBound, maxBoundY);
         if (y1 < minY) minY = y1;
         if (y2 > maxY) maxY = y2;
         if (x1 < minX) minX = x1;
@@ -18765,6 +18764,20 @@ function riverRasterizeRiverwalkTilesV09125(points, width, includeSlopes) {
             var row = rows[y];
             if (!row) row = rows[y] = [];
             for (var x = x1; x <= x2; x++) row[x] = true;
+        }
+    }
+    for (var i = 0; i < vertices.length - 1; i++) {
+        var a = vertices[i], b = vertices[i + 1];
+        if (!skipStraighten || a.x === b.x || a.y === b.y) {
+            stampRect(a.x, a.y, b.x, b.y);
+        } else {
+            var dx = b.x - a.x, dy = b.y - a.y;
+            var steps = Math.max(1, Math.abs(dx), Math.abs(dy));
+            for (var s = 0; s <= steps; s++) {
+                var px = Math.round(a.x + (dx * s) / steps);
+                var py = Math.round(a.y + (dy * s) / steps);
+                stampRect(px, py, px, py);
+            }
         }
     }
     for (var ry = minY; ry <= maxY; ry++) {
@@ -18785,10 +18798,10 @@ function buildRiverTileList(widthOverride, includeSlopes) {
     var effectiveWidth=widthOverride===undefined?riverWidth:widthOverride;
     var applyEraseFilter = !(typeof riverIgnoreEraseMaskV09155 !== "undefined" && riverIgnoreEraseMaskV09155) &&
         typeof riverFilterErasedTilesV09155 === "function";
-    if (typeof selectedBankType !== "undefined" && selectedBankType === "riverwalk" &&
-        riverwalkStraightenMode !== "off" &&
-        (typeof riverDrawModeV09160 === "undefined" || riverDrawModeV09160 !== "point")) {
-        var rwTiles = riverRasterizeRiverwalkTilesV09125(riverPoints, effectiveWidth, includeSlopes);
+    if (typeof selectedBankType !== "undefined" && selectedBankType === "riverwalk") {
+        var skipStraighten = riverwalkStraightenMode === "off" ||
+            (typeof riverDrawModeV09160 !== "undefined" && riverDrawModeV09160 === "point");
+        var rwTiles = riverRasterizeRiverwalkTilesV09125(riverPoints, effectiveWidth, includeSlopes, skipStraighten);
         return applyEraseFilter ? riverFilterErasedTilesV09155(rwTiles) : rwTiles;
     }
     var line=buildWorkingCentreline(effectiveWidth),result=[];
