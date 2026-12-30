@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9209 (Tier 3 cleanup: retire test-pinned legacy palm planner & unused helpers, update legacy test harnesses).
+// Landscape Editor — experimental v0.9210 (Remove Waterfall Pool width setting & code; align waterfall settings order to Churn then Naturalize in both windows).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9209";
+var PLUGIN_VERSION = "0.9210";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -122,7 +122,7 @@ var SP_ERASE_TOOL_ID_V09191 = "river-waterfall-builder-sp-erase";
 var SP_SCENERY_OVERWRITE_WINDOW_CLASS_V09191 = "rwb-sp-scenery-overwrite";
 var MAIN_WINDOW_WIDTH = 340;
 var MAIN_TAB_HEADER_SHIFT_V09192 = 16;
-var MAIN_WINDOW_RIVER_HEIGHT = 472 + MAIN_TAB_HEADER_SHIFT_V09192;
+var MAIN_WINDOW_RIVER_HEIGHT = 452 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_TERRAFORM_HEIGHT_V09175 = 457 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_TERRAFORM_SINGLE_HEIGHT_V09185 = 415 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_SCENERY_HEIGHT_V09191 = 360 + MAIN_TAB_HEADER_SHIFT_V09192;
@@ -543,8 +543,6 @@ function riverGetPreviewHighlightWidthV09162() {
 }
 var WATERFALL_NATURALIZE_MODES = ["off", "low", "high"];
 var waterfallNaturalizeMode = "off";
-var WATERFALL_POOL_WIDTH_LABELS = ["Natural", "Wider (+1 tile/side)", "Wider (+2 tiles/side)"];
-var waterfallDefaultPoolExtra = 0;
 var landscapingOptions = {
     lushVegetation: false,
     rockyShore: false,
@@ -926,7 +924,6 @@ function buildUserSettingsPayload(){
         activeStyleId:activeStyleIdV09163,
         waterfallChurnEnabled:!!waterfallChurnEnabled,
         waterfallNaturalizeMode:waterfallNaturalizeMode,
-        waterfallDefaultPoolExtra:waterfallDefaultPoolExtra,
         waterfallColour:WATERFALL_WALL_PRIMARY_COLOUR,
         eraserSize:riverEraserSizeV09155,
         tfBrushWidth:tfBrushWidthV09175,
@@ -1159,8 +1156,6 @@ function loadUserSettings(){
         if(typeof p.waterfallChurnEnabled==="boolean")waterfallChurnEnabled=p.waterfallChurnEnabled;
         if(WATERFALL_NATURALIZE_MODES.indexOf(p.waterfallNaturalizeMode)>=0)
             waterfallNaturalizeMode=p.waterfallNaturalizeMode;
-        if(Number.isInteger(p.waterfallDefaultPoolExtra)&&p.waterfallDefaultPoolExtra>=0&&p.waterfallDefaultPoolExtra<=2)
-            waterfallDefaultPoolExtra=p.waterfallDefaultPoolExtra;
         if(isValidWaterfallColour(p.waterfallColour)){
             WATERFALL_WALL_PRIMARY_COLOUR=p.waterfallColour;
             WATERFALL_WALL_SECONDARY_COLOUR=p.waterfallColour;
@@ -5166,7 +5161,7 @@ function waterfallCaptureTestSettings(){
         var c=riverWaterfallCandidates[i],st=waterfallWizardSelections[i];
         if(!st)continue;
         result.push({id:waterfallCandidateIdentity(c),upperZ:c.upper.z,lowerZ:c.lower.z,
-            steps:st.steps>0?st.steps:0,poolExtra:st.poolExtra,
+            steps:st.steps>0?st.steps:0,
             state:st.state});
     }
     return result;
@@ -5180,7 +5175,6 @@ function waterfallRestoreTestSettings(){
             if(saved.id!==id)continue;
             var st=waterfallWizardSelections[i];
             st.steps=Number.isInteger(saved.steps)&&saved.steps>=0? saved.steps:0;
-            st.poolExtra=Number.isInteger(saved.poolExtra)&&saved.poolExtra>=0&&saved.poolExtra<=2?saved.poolExtra:0;
             matched++;break;
         }
     }
@@ -6808,10 +6802,8 @@ function waterfallWizardOrder(){
         var natSeed = Math.floor(Math.random() * 2147483646) + 1;
         waterfallWizardSelections.push({
             steps:0,
-            poolExtra:waterfallDefaultPoolExtra,
             naturalizeMode:waterfallNaturalizeMode,
             churnEnabled:!!waterfallChurnEnabled,
-            poolExtraCustom:false,
             naturalizeCustom:false,
             churnCustom:false,
             state:'pending',
@@ -7161,7 +7153,6 @@ function waterfallApplyNaturalizeV09136(candidate, plan, setting) {
             maxSteps: plan.maxSteps,
             poolCount: 0,
             poolDepths: [],
-            poolExtra: plan.poolExtra,
             overlapWidth: plan.overlapWidth,
             firstDropRow: 1,
             dropRows: [1],
@@ -7638,32 +7629,6 @@ function waterfallWizardPlan(){
             }
         }
     }
-    var extra=setting.poolExtra;
-    if(extra&&p.valid&&p.routed){
-        p.warnings.push('Routed geometry uses Natural pool width for now; saved width preference is retained, not applied.');
-    }
-    if(extra&&p.valid&&!p.routed){
-        var occupied={};
-        for(var j=0;j<p.allTiles.length;j++)occupied[p.allTiles[j].x+','+p.allTiles[j].y]=true;
-        for(var r=0;r<p.rows.length;r++){
-            var row=p.rows[r];if(row.type!=='pool')continue;
-            for(var side=-1;side<=1;side+=2){
-                for(var n=1;n<=extra;n++){
-                    var cross=side<0?row.left-n:row.right+n;
-                    var x=c.geometry.axis==='x'?row.along:cross;
-                    var y=c.geometry.axis==='x'?cross:row.along;
-                    if(!isInsideMap(x,y))break;
-                    var tile=map.getTile(x,y),surf=getSurface(x,y);
-                    if(!tile||tile.numElements!==1||!surf||surf.waterHeight>0)break;
-                    var id=x+','+y;if(occupied[id])continue;
-                    var pt={x:x,y:y};occupied[id]=true;
-                    row.tiles.push(pt);p.poolTiles.push(pt);p.allTiles.push(pt);
-                    var stage=p.stages.filter(function(st){return st.type==='pool'&&st.index===row.stageIndex+1;})[0];
-                    if(stage)stage.tiles.push(pt);
-                }
-            }
-        }
-    }
     var waterOffset=p.shoreAnchored?0:(waterLevel-riverDepth)*16;
     for(var stg=0;stg<p.stages.length;stg++){
         var s=p.stages[stg];
@@ -7690,7 +7655,7 @@ function waterfallWizardPlan(){
             }
         }
     }
-    waterfallClipStraightPlan(c,p,extra>0);
+    waterfallClipStraightPlan(c,p,false);
     waterfallCheckAuthorizedPlan(c,p);
     if(p.valid&&!p.routed&&!p.directWet&&!c.waterJoinShoreline&&(p.cliffPruned||0)>0){
         var topoFallback=waterfallPlanTopologicalCandidate(c);
@@ -7728,9 +7693,6 @@ function waterfallWizardPlan(){
             }
             if(topoFallback.valid)waterfallValidateTopologyFaces(c,topoFallback);
             if(topoFallback.valid){
-                if(extra){
-                    topoFallback.warnings.push('Routed geometry uses Natural pool width for now; saved width preference is retained, not applied.');
-                }
                 topoFallback.warnings.push('DIAGONAL FALLBACK: switched from straight layout (cliff-pruned='+(p.cliffPruned||0)+
                     ', overhang-trimmed='+(p.overhangTrimmed||0)+') to contour-following topological waterfall.');
                 p=topoFallback;
@@ -7878,7 +7840,7 @@ function waterfallWizardLog(plan){
     var c=riverWaterfallCandidates[waterfallWizardIndex],p=plan||waterfallWizardPlan();
     if(!p)return;
     log('WATERFALL WIZARD '+(waterfallWizardIndex+1)+': upper Z='+c.upper.z+' lower Z='+c.lower.z+
-        '; drops='+p.steps+'; pool count='+(p.steps-1)+'; pool width extra='+waterfallWizardSelections[waterfallWizardIndex].poolExtra+
+        '; drops='+p.steps+'; pool count='+(p.steps-1)+
         '; footprint='+p.allTiles.length+' cells; valid='+p.valid);
     if(p.naturalizeSummary)log(p.naturalizeSummary);
     if(p.routed&&!p.naturalized){
@@ -8342,8 +8304,8 @@ function waterfallPreviewOpen(){
     // Standard OpenRCT2 native buttons; no unsupported per-button colour props.
     var uiArgs={classification:waterfallPreviewWindowClass,
         title:'Waterfall Construction ('+(waterfallWizardIndex+1)+' of '+riverWaterfallCandidates.length+')',
-        width:396,height:300,colours:[9,9,9],widgets:[
-            {type:'groupbox',x:12,y:19,width:372,height:215,
+        width:396,height:268,colours:[9,9,9],widgets:[
+            {type:'groupbox',x:12,y:19,width:372,height:185,
                 text:'Build Waterfall '+(waterfallWizardIndex+1)+' of '+riverWaterfallCandidates.length},
             // Small framed panel: native groupbox border with centred prominent text.
             {type:'groupbox',name:'waterfallDropFrame',x:73,y:39,width:250,height:33,text:''},
@@ -8360,16 +8322,17 @@ function waterfallPreviewOpen(){
                 text:'+ More drops',
                 isDisabled:locked||terminal||p.steps>=p.maxSteps,
                 onClick:function(){waterfallWizardSetSteps(1);}},
-            {type:'label',x:24,y:115,width:105,height:17,text:'Pool width:'},
-            {type:'dropdown',name:'waterfallPoolWidthPopupDropdown',x:137,y:110,width:231,height:24,
-                items:['Natural','Wider (+1 tile/side)','Wider (+2 tiles/side)'],
-                selectedIndex:st.poolExtra,isDisabled:locked||terminal,
-                onChange:function(index){
+            {type:'checkbox',name:'waterfallChurnPopupOption',x:24,y:114,width:124,height:16,
+                text:'Waterfall churn',isChecked:effChurn,isDisabled:locked||terminal,
+                onChange:function(checked){
                     if(waterfallWizardStarting||waterfallWizardBusy||waterfallWizardBatchActive||terminal)return;
-                    st.poolExtra=index;st.poolExtraCustom=true;waterfallPreviewOpen();
+                    st.churnEnabled=!!checked;st.churnCustom=true;
                 }},
-            {type:'label',x:24,y:145,width:105,height:17,text:'Naturalize:'},
-            {type:'dropdown',name:'waterfallNaturalizePopupDropdown',x:137,y:140,width:231,height:24,
+            {type:'label',name:'waterfallNaturalizeNotice',x:152,y:115,width:220,height:14,
+                isVisible:!!((effNat==='low'||effNat==='high')&&p&&p.valid&&!p.naturalized),
+                text:'(Drop-off too tight to naturalize)'},
+            {type:'label',x:24,y:143,width:105,height:17,text:'Naturalize:'},
+            {type:'dropdown',name:'waterfallNaturalizePopupDropdown',x:137,y:138,width:231,height:24,
                 items:['Off','Low','High'],
                 selectedIndex:Math.max(0,natModes.indexOf(effNat)),isDisabled:locked||terminal,
                 onChange:function(index){
@@ -8378,41 +8341,32 @@ function waterfallPreviewOpen(){
                         st.naturalizeMode=natModes[index];st.naturalizeCustom=true;waterfallPreviewOpen();
                     }
                 }},
-            {type:'checkbox',name:'waterfallChurnPopupOption',x:24,y:172,width:124,height:16,
-                text:'Waterfall churn',isChecked:effChurn,isDisabled:locked||terminal,
-                onChange:function(checked){
-                    if(waterfallWizardStarting||waterfallWizardBusy||waterfallWizardBatchActive||terminal)return;
-                    st.churnEnabled=!!checked;st.churnCustom=true;
-                }},
-            {type:'label',name:'waterfallNaturalizeNotice',x:152,y:173,width:220,height:14,
-                isVisible:!!((effNat==='low'||effNat==='high')&&p&&p.valid&&!p.naturalized),
-                text:'(Drop-off too tight to naturalize)'},
             // No diagnostics or status banners in the waterfall construction
             // popup. Planner information remains in the main Diagnostic Log.
             // Invalid layout simply disables Build. Real construction failures
             // use the existing safe-abort/error path.
-            {type:'button',name:'waterfallUndoAction',x:24,y:200,width:105,height:24,
+            {type:'button',name:'waterfallUndoAction',x:24,y:172,width:105,height:24,
                 text:'Undo',isDisabled:locked||!canUndo,
                 onClick:function(){
                     waterfallWizardUndo();
                 }},
-            {type:'button',name:'waterfallBuildAction',x:144,y:200,width:105,height:24,
+            {type:'button',name:'waterfallBuildAction',x:144,y:172,width:105,height:24,
                 text:waterfallWizardStarting||waterfallWizardBusy?'Building...':'Build',
                 isDisabled:locked||terminal||state==='skipped'||waterfallTerrainFaultLocked||!p.valid,
                 onClick:waterfallWizardBuild},
-            {type:'button',name:'waterfallBuildAllAction',x:264,y:200,width:105,height:24,
+            {type:'button',name:'waterfallBuildAllAction',x:264,y:172,width:105,height:24,
                 text:'Build All',
                 isDisabled:locked||waterfallTerrainFaultLocked||!pendingCount,
                 onClick:waterfallWizardBuildAll},
-            {type:'button',name:'waterfallPreviousAction',x:24,y:251,width:105,height:24,
+            {type:'button',name:'waterfallPreviousAction',x:24,y:221,width:105,height:24,
                 text:'<< Previous',
                 isDisabled:locked||waterfallWizardIndex===0,
                 onClick:function(){waterfallWizardNavigate(-1);}},
-            {type:'button',name:'waterfallNextAction',x:144,y:251,width:105,height:24,
+            {type:'button',name:'waterfallNextAction',x:144,y:221,width:105,height:24,
                 text:'Next >>',
                 isDisabled:locked||waterfallWizardIndex===riverWaterfallCandidates.length-1,
                 onClick:function(){waterfallWizardNavigate(1);}},
-            {type:'button',name:'waterfallFinishAction',x:264,y:251,width:105,height:24,
+            {type:'button',name:'waterfallFinishAction',x:264,y:221,width:105,height:24,
                 text:'Done',isDisabled:locked,
                 onClick:waterfallWizardFinish}
         ],
@@ -9279,9 +9233,8 @@ function waterfallWizardSetControlsBusy(busy){
             candidate=riverWaterfallCandidates[index],
             valid=!!(candidate&&candidate.stepPlan&&candidate.stepPlan.valid);
         var controls=[
-            ['waterfallPoolWidthPopupDropdown',locked||terminal],
-            ['waterfallNaturalizePopupDropdown',locked||terminal],
             ['waterfallChurnPopupOption',locked||terminal],
+            ['waterfallNaturalizePopupDropdown',locked||terminal],
             ['waterfallBuildAction',locked||terminal||st.state==='skipped'||waterfallTerrainFaultLocked||!valid],
             ['waterfallBuildAllAction',locked||waterfallTerrainFaultLocked||!pending],
             ['waterfallUndoAction',locked||!canUndo],
@@ -14777,11 +14730,6 @@ function refreshWindow() {
             naturalizeDropdown.selectedIndex=Math.max(0,WATERFALL_NATURALIZE_MODES.indexOf(waterfallNaturalizeMode));
             naturalizeDropdown.isDisabled=modalLocked||generationInProgress||waterfallBuildBusy||waterfallWizardBusy;
         }
-        var poolWidthDropdown = win.findWidget("waterfallPoolWidthDropdown");
-        if(poolWidthDropdown){
-            poolWidthDropdown.selectedIndex=waterfallDefaultPoolExtra;
-            poolWidthDropdown.isDisabled=modalLocked||generationInProgress||waterfallBuildBusy||waterfallWizardBusy;
-        }
         var colorable=isWaterfallColorable();
         var colourLabel = win.findWidget("waterfallColourLabel");
         if(colourLabel){colourLabel.isVisible=colorable;colourLabel.isDisabled=modalLocked;}
@@ -16510,22 +16458,6 @@ function setWaterfallNaturalizeMode(mode) {
         waterfallPreviewOpen();
     }
 }
-function setWaterfallDefaultPoolExtra(extra) {
-    if (!Number.isInteger(extra) || extra < 0 || extra > 2) return;
-    waterfallDefaultPoolExtra = extra;
-    if (typeof waterfallWizardSelections !== "undefined" && Array.isArray(waterfallWizardSelections)) {
-        for (var i = 0; i < waterfallWizardSelections.length; i++) {
-            var st = waterfallWizardSelections[i];
-            if (st && st.state === "pending" && !st.poolExtraCustom) st.poolExtra = extra;
-        }
-    }
-    log("Waterfall default pool width set to " + WATERFALL_POOL_WIDTH_LABELS[extra] + ".");
-    maybeAutoSaveUserSettings();
-    refreshWindow();
-    if (ui.getWindow(waterfallPreviewWindowClass) && !waterfallWizardBusy && !waterfallBuildBusy) {
-        waterfallPreviewOpen();
-    }
-}
 function setWaterfallChurnEnabled(enabled) {
     waterfallChurnEnabled = !!enabled;
     if (typeof waterfallWizardSelections !== "undefined" && Array.isArray(waterfallWizardSelections)) {
@@ -17824,8 +17756,7 @@ function loadRiverTestSelection(fixture,loadedName){
             !Number.isInteger(fixture.waterLevel)||fixture.waterLevel<1||fixture.waterLevel>fixture.riverDepth)
             throw new Error("Invalid saved river settings.");
         waterfallTestCaseProfile=Array.isArray(fixture.waterfallSettings)?fixture.waterfallSettings.filter(function(item){
-            return item&&typeof item.id==='string'&&Number.isInteger(item.steps)&&
-                item.steps>=0&&Number.isInteger(item.poolExtra)&&item.poolExtra>=0&&item.poolExtra<=2;
+            return item&&typeof item.id==='string'&&Number.isInteger(item.steps)&&item.steps>=0;
         }):[];
         waterfallTestCaseActive=waterfallTestCaseProfile.length>0;
         riverActiveTestName=loadedName||"";
@@ -21301,24 +21232,22 @@ function applyRiverwalkLayoutV09139(win) {
         ['waterfallColourPicker', 226],
         ['waterfallNaturalizeLabel', 247],
         ['waterfallNaturalizeDropdown', 245],
-        ['waterfallPoolWidthLabel', 267],
-        ['waterfallPoolWidthDropdown', 265],
-        ['buildWaterwayGroupBox', 297],
-        ['drawModeLabel', 315],
-        ['drawModeDropdown', 313],
-        ['riverwalkStraightenLabel', 315],
-        ['riverwalkStraightenDropdown', 313],
-        ['previewBedOnlyCheckbox', 333],
-        ['selectPathButton', 353],
-        ['undoButton', 353],
-        ['clearButton', 353],
-        ['erasePathButton', 379],
-        ['eraserSizeLabel', 383],
-        ['eraserSizeSpinner', 382],
-        ['generateButton', 407],
-        ['undoRiverButton', 407],
-        ['autoSaveSettingsCheckbox', 446],
-        ['saveUserSettingsButton', 443]
+        ['buildWaterwayGroupBox', 277],
+        ['drawModeLabel', 295],
+        ['drawModeDropdown', 293],
+        ['riverwalkStraightenLabel', 295],
+        ['riverwalkStraightenDropdown', 293],
+        ['previewBedOnlyCheckbox', 313],
+        ['selectPathButton', 333],
+        ['undoButton', 333],
+        ['clearButton', 333],
+        ['erasePathButton', 359],
+        ['eraserSizeLabel', 363],
+        ['eraserSizeSpinner', 362],
+        ['generateButton', 387],
+        ['undoRiverButton', 387],
+        ['autoSaveSettingsCheckbox', 426],
+        ['saveUserSettingsButton', 423]
     ];
     for (var i = 0; i < shifted.length; i++) {
         var w = win.findWidget(shifted[i][0]);
@@ -23813,7 +23742,7 @@ function buildRiverTabWidgets() {
             } },
 
         // Group 3: Waterfall Settings (dedicated section for waterfall options)
-        { type:"groupbox", name:"waterfallSettingsGroupBox", x:8, y:209, width:324, height:82, text:"Waterfall Settings" },
+        { type:"groupbox", name:"waterfallSettingsGroupBox", x:8, y:209, width:324, height:62, text:"Waterfall Settings" },
         { type:"checkbox", name:"waterfallChurnOption", x:16, y:226, width:158, height:15,
             text:"Waterfall churn", isChecked:waterfallChurnEnabled, isDisabled:modalLocked,
             tooltip:"Default setting: add animated whitewater churn at waterfall drops",
@@ -23834,80 +23763,72 @@ function buildRiverTabWidgets() {
             onChange:function(i){
                 if(i>=0&&i<WATERFALL_NATURALIZE_MODES.length)setWaterfallNaturalizeMode(WATERFALL_NATURALIZE_MODES[i]);
             } },
-        { type:"label", name:"waterfallPoolWidthLabel", x:16, y:267, width:66, height:14,
-            text:"Pool width:" },
-        { type:"dropdown", name:"waterfallPoolWidthDropdown", x:84, y:265, width:160, height:15,
-            items:WATERFALL_POOL_WIDTH_LABELS.slice(),
-            selectedIndex:waterfallDefaultPoolExtra,
-            isDisabled:modalLocked||generationInProgress||waterfallBuildBusy||waterfallWizardBusy,
-            tooltip:"Default width of intermediate pools on multi-drop waterfalls (Natural, +1, or +2 tiles per side)",
-            onChange:function(i){setWaterfallDefaultPoolExtra(i);} },
 
         // Group 4: Build Waterway
-        { type:"groupbox", name:"buildWaterwayGroupBox", x:8, y:297, width:324, height:140, text:"Build Waterway" },
-        { type:"label", name:"drawModeLabel", x:16, y:315, width:64, height:14,
+        { type:"groupbox", name:"buildWaterwayGroupBox", x:8, y:277, width:324, height:140, text:"Build Waterway" },
+        { type:"label", name:"drawModeLabel", x:16, y:295, width:64, height:14,
             text:"Draw Mode:" },
-        { type:"dropdown", name:"drawModeDropdown", x:82, y:313, width:104, height:15,
+        { type:"dropdown", name:"drawModeDropdown", x:82, y:293, width:104, height:15,
             items:["Freehand Drag", "Point-to-Point"],
             selectedIndex:riverDrawModeV09160==="point"?1:0,
             isDisabled:modalLocked||generationInProgress,
             tooltip:"Freehand Drag: click and drag. Point-to-Point: click corners with live preview; double-click last tile to finish.",
             onChange:function(i){ setRiverDrawModeV09160(i===1?"point":"drag"); } },
-        { type:"label", name:"riverwalkStraightenLabel", x:190, y:315, width:62, height:14,
+        { type:"label", name:"riverwalkStraightenLabel", x:190, y:295, width:62, height:14,
             text:"Straighten:",
             isDisabled:modalLocked||generationInProgress||selectedBankType!=="riverwalk"||riverDrawModeV09160==="point" },
-        { type:"dropdown", name:"riverwalkStraightenDropdown", x:254, y:313, width:70, height:15,
+        { type:"dropdown", name:"riverwalkStraightenDropdown", x:254, y:293, width:70, height:15,
             items:["Strong", "Medium", "Low", "Off"],
             selectedIndex:RIVERWALK_STRAIGHTEN_MODES.indexOf(riverwalkStraightenMode),
             isDisabled:modalLocked||generationInProgress||selectedBankType!=="riverwalk"||riverDrawModeV09160==="point",
             tooltip:"Auto-straighten drawn Boardwalk paths (Freehand Drag only)",
             onChange:function(i){ if(i>=0&&i<RIVERWALK_STRAIGHTEN_MODES.length) setRiverwalkStraightenMode(RIVERWALK_STRAIGHTEN_MODES[i]); } },
-        { type:"checkbox", name:"previewBedOnlyCheckbox", x:16, y:333, width:308, height:15,
+        { type:"checkbox", name:"previewBedOnlyCheckbox", x:16, y:313, width:308, height:15,
             text:"Highlight riverbed only",
             isChecked:riverPreviewBedOnlyV09162,
             isDisabled:modalLocked||generationInProgress,
             tooltip:"Preview only the riverbed (water channel) while drawing, instead of full riverbed + banks & edge",
             onChange:function(checked){ setRiverPreviewBedOnlyV09162(checked); } },
-        { type:"button", name:"selectPathButton", x:16, y:353, width:184, height:22,
+        { type:"button", name:"selectPathButton", x:16, y:333, width:184, height:22,
             text:"Select Path", isPressed:isDrawing, isDisabled:modalLocked||generationInProgress,
             tooltip:"Toggle drawing tool to draw or add to the river path",
             onClick:toggleDrawingTool },
-        { type:"button", name:"undoButton", x:206, y:353, width:56, height:22,
+        { type:"button", name:"undoButton", x:206, y:333, width:56, height:22,
             text:"Undo", isDisabled:modalLocked||(riverPoints.length===0&&riverSelectionHistoryV09155.length===0)||generationInProgress,
             tooltip:"Undo the last draw or erase action",
             onClick:undoPoint },
-        { type:"button", name:"clearButton", x:268, y:353, width:56, height:22,
+        { type:"button", name:"clearButton", x:268, y:333, width:56, height:22,
             text:"Clear", isDisabled:modalLocked||riverPoints.length===0||generationInProgress,
             tooltip:"Clear the entire selected river path",
             onClick:clearPathWithConfirmV09147 },
-        { type:"button", name:"erasePathButton", x:16, y:379, width:120, height:22,
+        { type:"button", name:"erasePathButton", x:16, y:359, width:120, height:22,
             text:"Erase", isPressed:isErasing, isDisabled:modalLocked||riverPoints.length===0||generationInProgress,
             tooltip:"Erase waterway tiles (shows riverbed while erasing; banks & edges re-wrap automatically)",
             onClick:toggleEraseToolV09155 },
-        { type:"label", name:"eraserSizeLabel", x:146, y:383, width:78, height:14,
+        { type:"label", name:"eraserSizeLabel", x:146, y:363, width:78, height:14,
             text:"Eraser Size:", isDisabled:modalLocked||generationInProgress },
-        { type:"spinner", name:"eraserSizeSpinner", x:228, y:382, width:96, height:15,
+        { type:"spinner", name:"eraserSizeSpinner", x:228, y:362, width:96, height:15,
             text:riverEraserSizeV09155+"x"+riverEraserSizeV09155,
             isDisabled:modalLocked||generationInProgress,
             tooltip:"Eraser brush size in tiles (1x1 to 8x8)",
             onDecrement:function(){ if(riverEraserSizeV09155>RIVER_ERASER_MIN_SIZE_V09155) setRiverEraserSizeV09155(riverEraserSizeV09155-1); },
             onIncrement:function(){ if(riverEraserSizeV09155<RIVER_ERASER_MAX_SIZE_V09155) setRiverEraserSizeV09155(riverEraserSizeV09155+1); } },
-        { type:"button", name:"generateButton", x:16, y:407, width:204, height:24,
+        { type:"button", name:"generateButton", x:16, y:387, width:204, height:24,
             text:"Build River", isDisabled:modalLocked||!riverHasBuildableSelectionV09155()||generationInProgress||riverUndoBusyV09146,
             tooltip:"Build the river terrain, water, banks, and waterfalls",
             onClick:riverBuildWithFeedback },
-        { type:"button", name:"undoRiverButton", x:226, y:407, width:98, height:24,
+        { type:"button", name:"undoRiverButton", x:226, y:387, width:98, height:24,
             text:riverUndoBusyV09146?"Undoing...":"Undo River",
             isDisabled:modalLocked||!riverCanUndoBuildV09146()||generationInProgress||waterfallBuildBusy||waterfallWizardBusy||waterfallWizardStarting||waterfallWizardUndoing||boardwalkWizardBusyV09138,
             tooltip:"Undo a recently built river (terrain, water, waterfalls, paths & trees)",
             onClick:riverHandleUndoRiverButtonV09147 },
 
         // Bottom settings persistence row
-        { type:"checkbox", name:"autoSaveSettingsCheckbox", x:10, y:446, width:200, height:15,
+        { type:"checkbox", name:"autoSaveSettingsCheckbox", x:10, y:426, width:200, height:15,
             text:"Auto-save settings", isChecked:autoSaveSettings, isDisabled:modalLocked,
             tooltip:"Automatically remember your options whenever you change them",
             onChange:function(checked){setAutoSaveSettings(checked);} },
-        { type:"button", name:"saveUserSettingsButton", x:246, y:443, width:86, height:20,
+        { type:"button", name:"saveUserSettingsButton", x:246, y:423, width:86, height:20,
             text:"Save Now",
             isDisabled:modalLocked||autoSaveSettings||generationInProgress||waterfallBuildBusy||waterfallWizardBusy,
             tooltip:"Save current options as your default settings",
