@@ -76,8 +76,8 @@ assert(uiSource.includes('colours:[9,9,9]'));
 assert(!uiSource.includes('colour:3'),'native waterfall buttons have no unsupported color override');
 assert(!uiSource.includes('waterfallFewerArrow'));
 assert(!uiSource.includes('waterfallMoreArrow'));
-assert(uiSource.includes("height:300"));
-assert(uiSource.includes("y:200,width:105,height:24"));
+assert(uiSource.includes("height:268"));
+assert(uiSource.includes("y:172,width:105,height:24"));
 let dialog=null,openCount=0,buildCalls=[],logged=[];
 const candidates=Array.from({length:4},(_,i)=>({
  upper:{z:400-i*16},lower:{z:384-i*16},geometry:{axis:'x'},
@@ -199,13 +199,14 @@ previewState.waterfallPreviewOpen();
 let undoBtn=previewState.ui.current.desc.widgets.find(w=>w.name==='waterfallUndoAction');
 assert.equal(undoBtn.isDisabled,true,'Undo disabled while waterfall is pending');
 
-// Verify Pool width, Naturalize, and Waterfall churn controls appear and mutate only the current waterfall
+// Verify Waterfall churn appears above Naturalize, Pool width is removed, and controls mutate only the current waterfall
 const pwDropdown=previewState.ui.current.desc.widgets.find(w=>w.name==='waterfallPoolWidthPopupDropdown');
 const natDropdown=previewState.ui.current.desc.widgets.find(w=>w.name==='waterfallNaturalizePopupDropdown');
 const churnBox=previewState.ui.current.desc.widgets.find(w=>w.name==='waterfallChurnPopupOption');
-assert(pwDropdown&&pwDropdown.type==='dropdown','Pool width dropdown present on waterfall popup');
+assert.equal(pwDropdown,undefined,'Pool width dropdown removed from waterfall popup');
 assert(natDropdown&&natDropdown.type==='dropdown','Naturalize dropdown present on waterfall popup');
 assert(churnBox&&churnBox.type==='checkbox','Waterfall churn checkbox present on waterfall popup');
+assert(churnBox.y<natDropdown.y,'Waterfall churn must appear above Naturalize in popup');
 assert.equal(natDropdown.selectedIndex,1,'Naturalize reflects per-waterfall setting (low)');
 assert.equal(churnBox.isChecked,false,'Churn checkbox reflects per-waterfall setting (false)');
 natDropdown.onChange(2);
