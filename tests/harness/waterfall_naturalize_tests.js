@@ -621,12 +621,10 @@ for (const natMode of ['off', 'low']) {
     h.ctx.waterfallChurnEnabled = false;
     h.ctx.selectBankType('natural');
     h.ctx.setWaterfallNaturalizeMode('off');
-    h.ctx.setWaterfallDefaultPoolExtra(1);
     h.ctx.riverBuildWithFeedback();
     assert(h.ctx.riverWaterfallCandidates.length >= 1, 'Expected candidate for per-waterfall settings check');
 
     const sel0 = JSON.parse(JSON.stringify(h.ctx.waterfallWizardSelections[0]));
-    assert.equal(sel0.poolExtra, 1, 'Candidate inherits default Pool width from main page');
     assert.equal(sel0.naturalizeMode, 'off', 'Candidate inherits default Naturalize from main page');
     assert.equal(sel0.churnEnabled, false, 'Candidate inherits default Churn setting from main page');
 
