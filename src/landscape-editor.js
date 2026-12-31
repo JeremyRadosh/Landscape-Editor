@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9211 (Unified critical precondition error popups for pause mode, scenario landscape lock, single-player, clearance checks, and runtime action errors).
+// Landscape Editor — experimental v0.9212 (Trim protruding upper-approach ear tiles on lower-shore single-drop waterfalls when lower mouth is narrower than upper corridor — TC24).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9211";
+var PLUGIN_VERSION = "0.9212";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -5839,95 +5839,146 @@ function waterfallPlanTopologicalCandidate(candidate){
         return queue.length===vertexCount;
     }
     function buildLowerShoreSingle(){
-        var zone={},approach=[],fringe=[],faces=[],runout=[],sourceFed={},queue=[],head=0;
-        var i,d,pt,id,nid,nx,ny,s;
-        for(i=0;i<channelCells.length;i++){
-            pt=channelCells[i];id=key(pt.x,pt.y);
-            if(lowerTouch[id]){zone[id]=1;fringe.push(pt);}
-            else{zone[id]=0;approach.push(pt);}
-        }
-        if(!approach.length||!fringe.length)return {error:'No separated upper approach and lower-lake fringe.'};
-        for(i=0;i<approach.length;i++){
-            pt=approach[i];id=key(pt.x,pt.y);
-            if(upperTouch[id]){sourceFed[id]=true;queue.push(pt);}
-        }
-        if(!queue.length)return {error:'No source-fed upper approach.'};
-        while(head<queue.length){
-            pt=queue[head++];
-            for(d=0;d<4;d++){
-                nid=key(pt.x+dirs[d][0],pt.y+dirs[d][1]);
-                if(zone[nid]===0&&!sourceFed[nid]){
-                    sourceFed[nid]=true;queue.push(channel[nid]);
+        function evaluateLowerShoreZone(zone){
+            var approach=[],fringe=[],faces=[],runout=[],sourceFed={},queue=[],head=0;
+            var i,d,pt,id,nid,nx,ny,s;
+            for(i=0;i<channelCells.length;i++){
+                pt=channelCells[i];id=key(pt.x,pt.y);
+                if(zone[id]===1)fringe.push(pt);
+                else approach.push(pt);
+            }
+            if(!approach.length||!fringe.length)return {error:'No separated upper approach and lower-lake fringe.'};
+            for(i=0;i<approach.length;i++){
+                pt=approach[i];id=key(pt.x,pt.y);
+                if(upperTouch[id]){sourceFed[id]=true;queue.push(pt);}
+            }
+            if(!queue.length)return {error:'No source-fed upper approach.'};
+            while(head<queue.length){
+                pt=queue[head++];
+                for(d=0;d<4;d++){
+                    nid=key(pt.x+dirs[d][0],pt.y+dirs[d][1]);
+                    if(zone[nid]===0&&!sourceFed[nid]){
+                        sourceFed[nid]=true;queue.push(channel[nid]);
+                    }
                 }
             }
-        }
-        if(queue.length!==approach.length){
-            return {error:'Disconnected upper approach: '+
-                (approach.length-queue.length)+' dry cells are not source-fed. '+
-                'Refusing to excavate these cells as lower runout.'};
-        }
-        var walls=0;
-        for(i=0;i<fringe.length;i++){
-            pt=fringe[i];id=key(pt.x,pt.y);var hit=[];
-            for(d=0;d<4;d++){
-                nx=pt.x+dirs[d][0];ny=pt.y+dirs[d][1];nid=key(nx,ny);
-                if(zone[nid]===0&&sourceFed[nid])hit.push(edges[d]);
-                else if(zone[nid]===undefined){
+            if(queue.length!==approach.length){
+                return {error:'Disconnected upper approach: '+
+                    (approach.length-queue.length)+' dry cells are not source-fed. '+
+                    'Refusing to excavate these cells as lower runout.'};
+            }
+            var walls=0;
+            for(i=0;i<fringe.length;i++){
+                pt=fringe[i];id=key(pt.x,pt.y);var hit=[];
+                for(d=0;d<4;d++){
+                    nx=pt.x+dirs[d][0];ny=pt.y+dirs[d][1];nid=key(nx,ny);
+                    if(zone[nid]===0&&sourceFed[nid])hit.push(edges[d]);
+                    else if(zone[nid]===undefined){
+                        s=getSurface(nx,ny);
+                        if(s&&s.waterHeight===upperWet&&contactDistance(nx,ny,upper)<=radius+1)
+                            hit.push(edges[d]);
+                    }
+                }
+                if(hit.length){faces.push({x:pt.x,y:pt.y,edges:hit,edge:hit[0]});walls+=hit.length;}
+                else runout.push(pt);
+            }
+            if(!faces.length)return {error:'No lower-shoreline waterfall face with upper-water support.'};
+            if(!coherentSingleDropFaceV09070(faces))return {error:'Lower-shore waterfall face is fragmented, bent or has multiple falling edges; refusing malformed terrain.'};
+            for(i=0;i<approach.length;i++){
+                pt=approach[i];
+                for(d=0;d<4;d++){
+                    s=getSurface(pt.x+dirs[d][0],pt.y+dirs[d][1]);
+                    if(s&&s.waterHeight===lowerWet)
+                        return {error:'High approach bypasses the drop and touches low lake.'};
+                }
+            }
+            var faceMap={};for(i=0;i<faces.length;i++)faceMap[key(faces[i].x,faces[i].y)]=true;
+            var runoffCells={},lowSeeds=[],lowFed={},lowQueue=[],lowHead=0;
+            for(i=0;i<runout.length;i++){
+                pt=runout[i];id=key(pt.x,pt.y);runoffCells[id]=pt;
+                var drain=false;
+                for(d=0;d<4;d++){
+                    nx=pt.x+dirs[d][0];ny=pt.y+dirs[d][1];nid=key(nx,ny);
+                    if(zone[nid]===0)return {error:'Low-water runout touches upper approach without a fall.'};
                     s=getSurface(nx,ny);
-                    if(s&&s.waterHeight===upperWet&&contactDistance(nx,ny,upper)<=radius+1)
-                        hit.push(edges[d]);
+                    if(faceMap[nid]||(s&&s.waterHeight===lowerWet))drain=true;
+                }
+                if(drain){lowSeeds.push(pt);lowQueue.push(pt);lowFed[id]=true;}
+            }
+            while(lowHead<lowQueue.length){
+                pt=lowQueue[lowHead++];
+                for(d=0;d<4;d++){
+                    nid=key(pt.x+dirs[d][0],pt.y+dirs[d][1]);
+                    if(runoffCells[nid]&&!lowFed[nid]){lowFed[nid]=true;lowQueue.push(runoffCells[nid]);}
                 }
             }
-            if(hit.length){faces.push({x:pt.x,y:pt.y,edges:hit,edge:hit[0]});walls+=hit.length;}
-            else runout.push(pt);
+            if(lowQueue.length!==runout.length)return {error:'A downstream runout component cannot drain into the lower lake.'};
+            var rows=[{index:0,type:'approach',stageIndex:0,tiles:approach,waterZ:upperWet},
+                {index:1,type:'drop',stageIndex:0,tiles:faces,fromZ:upperWet,toZ:lowerWet}];
+            if(runout.length)rows.push({index:2,type:'runout',stageIndex:0,tiles:runout,waterZ:lowerWet});
+            var stages=[{type:'drop',index:1,tiles:faces,width:faces.length,
+                fromZ:upperWet,toZ:lowerWet,heightLevels:heightLevels}];
+            return {routed:true,topology:true,shoreAnchored:true,valid:true,
+                steps:1,maxSteps:maximum,allTiles:approach.concat(faces).concat(runout),
+                dropTiles:faces,poolTiles:[],approachTiles:approach.concat(runout),rows:rows,
+                stages:stages,heightLevels:heightLevels,span:shortest,
+                overlapWidth:Math.min(countU,countL),warnings:[
+                    'Singular drop anchored at lower lake: '+approach.length+' approach, '+
+                    faces.length+' faces, '+runout.length+' runout tiles.'],
+                topologyZone:zone,topologyWater:[upperWet,lowerWet],
+                topologyMouths:{upper:countU,lower:countL},topologyEdges:walls,
+                routeInfo:{pathLength:shortest,turns:'lower-lake-anchored',directions:4,
+                    layers:shortest,first:upper[0],last:lower[0]}};
         }
-        if(!faces.length)return {error:'No lower-shoreline waterfall face with upper-water support.'};
-        if(!coherentSingleDropFaceV09070(faces))return {error:'Lower-shore waterfall face is fragmented, bent or has multiple falling edges; refusing malformed terrain.'};
-        for(i=0;i<approach.length;i++){
-            pt=approach[i];
-            for(d=0;d<4;d++){
-                s=getSurface(pt.x+dirs[d][0],pt.y+dirs[d][1]);
-                if(s&&s.waterHeight===lowerWet)
-                    return {error:'High approach bypasses the drop and touches low lake.'};
+        var baseZone={};
+        for(var bi=0;bi<channelCells.length;bi++){
+            var bpt=channelCells[bi],bid=key(bpt.x,bpt.y);
+            baseZone[bid]=lowerTouch[bid]?1:0;
+        }
+        var baseRes=evaluateLowerShoreZone(baseZone);
+        if(baseRes&&!baseRes.error){
+            var trimZone={},changed=true,promotedCount=0;
+            for(var tk in baseZone)if(Object.prototype.hasOwnProperty.call(baseZone,tk))trimZone[tk]=baseZone[tk];
+            while(changed){
+                changed=false;
+                var toPromote=[];
+                for(var ti=0;ti<channelCells.length;ti++){
+                    var tpt=channelCells[ti],tid=key(tpt.x,tpt.y);
+                    if(trimZone[tid]!==0||upperTouch[tid])continue;
+                    var z0Neighbors=0,z1Neighbors=0;
+                    for(var td=0;td<4;td++){
+                        var tnid=key(tpt.x+dirs[td][0],tpt.y+dirs[td][1]);
+                        if(trimZone[tnid]===0)z0Neighbors++;
+                        else if(trimZone[tnid]===1)z1Neighbors++;
+                    }
+                    if(z0Neighbors===1&&z1Neighbors>=1)toPromote.push(tid);
+                }
+                if(toPromote.length){
+                    for(var pi=0;pi<toPromote.length;pi++)trimZone[toPromote[pi]]=1;
+                    promotedCount+=toPromote.length;
+                    changed=true;
+                }
+            }
+            if(promotedCount>0){
+                var trimRes=evaluateLowerShoreZone(trimZone);
+                if(trimRes&&!trimRes.error){
+                    var baseDirs={},trimDirs={};
+                    for(var fi=0;fi<baseRes.dropTiles.length;fi++)
+                        for(var fe=0;fe<baseRes.dropTiles[fi].edges.length;fe++)baseDirs[baseRes.dropTiles[fi].edges[fe]]=true;
+                    for(var fi2=0;fi2<trimRes.dropTiles.length;fi2++)
+                        for(var fe2=0;fe2<trimRes.dropTiles[fi2].edges.length;fe2++)trimDirs[trimRes.dropTiles[fi2].edges[fe2]]=true;
+                    var baseDirCount=Object.keys(baseDirs).length,trimDirCount=Object.keys(trimDirs).length;
+                    if(trimDirCount<baseDirCount||trimRes.topologyEdges<baseRes.topologyEdges){
+                        trimRes.requireLowerLakeFace=false;
+                        log('WATERFALL LOWER-SHORE EAR TRIM v0.9212: promoted '+promotedCount+
+                            ' protruding upper-approach ear tile(s) into lower drop face (orientations '+
+                            baseDirCount+' -> '+trimDirCount+', walls '+baseRes.topologyEdges+' -> '+trimRes.topologyEdges+').');
+                        return trimRes;
+                    }
+                }
             }
         }
-        var faceMap={};for(i=0;i<faces.length;i++)faceMap[key(faces[i].x,faces[i].y)]=true;
-        var runoffCells={},lowSeeds=[],lowFed={},lowQueue=[],lowHead=0;
-        for(i=0;i<runout.length;i++){
-            pt=runout[i];id=key(pt.x,pt.y);runoffCells[id]=pt;
-            var drain=false;
-            for(d=0;d<4;d++){
-                nx=pt.x+dirs[d][0];ny=pt.y+dirs[d][1];nid=key(nx,ny);
-                if(zone[nid]===0)return {error:'Low-water runout touches upper approach without a fall.'};
-                s=getSurface(nx,ny);
-                if(faceMap[nid]||(s&&s.waterHeight===lowerWet))drain=true;
-            }
-            if(drain){lowSeeds.push(pt);lowQueue.push(pt);lowFed[id]=true;}
-        }
-        while(lowHead<lowQueue.length){
-            pt=lowQueue[lowHead++];
-            for(d=0;d<4;d++){
-                nid=key(pt.x+dirs[d][0],pt.y+dirs[d][1]);
-                if(runoffCells[nid]&&!lowFed[nid]){lowFed[nid]=true;lowQueue.push(runoffCells[nid]);}
-            }
-        }
-        if(lowQueue.length!==runout.length)return {error:'A downstream runout component cannot drain into the lower lake.'};
-        var rows=[{index:0,type:'approach',stageIndex:0,tiles:approach,waterZ:upperWet},
-            {index:1,type:'drop',stageIndex:0,tiles:faces,fromZ:upperWet,toZ:lowerWet}];
-        if(runout.length)rows.push({index:2,type:'runout',stageIndex:0,tiles:runout,waterZ:lowerWet});
-        var stages=[{type:'drop',index:1,tiles:faces,width:faces.length,
-            fromZ:upperWet,toZ:lowerWet,heightLevels:heightLevels}];
-        return {routed:true,topology:true,shoreAnchored:true,valid:true,
-            steps:1,maxSteps:maximum,allTiles:approach.concat(faces).concat(runout),
-            dropTiles:faces,poolTiles:[],approachTiles:approach.concat(runout),rows:rows,
-            stages:stages,heightLevels:heightLevels,span:shortest,
-            overlapWidth:Math.min(countU,countL),warnings:[
-                'Singular drop anchored at lower lake: '+approach.length+' approach, '+
-                faces.length+' faces, '+runout.length+' runout tiles.'],
-            topologyZone:zone,topologyWater:[upperWet,lowerWet],
-            topologyMouths:{upper:countU,lower:countL},topologyEdges:walls,
-            routeInfo:{pathLength:shortest,turns:'lower-lake-anchored',directions:4,
-                layers:shortest,first:upper[0],last:lower[0]}};
+        return baseRes;
     }
     function topologyBankExposureV09042(zone,wetByZone,useFacingLowCorner,customCells){
         var risk=0,edgesFound=0,max=0,list=customCells||channelCells;
@@ -5939,7 +5990,7 @@ function waterfallPlanTopologicalCandidate(candidate){
                 var sf=getSurface(nx,ny);
                 if(!sf)continue;
                 var edgeZ;
-                if(useFacingLowCorner){
+                if(useFacingLowCorner&&typeof RWB_EDGE_PAIRS_4!=='undefined'&&typeof rwbWJCorner==='function'){
                     var pair=RWB_EDGE_PAIRS_4[dir];
                     edgeZ=Math.min(
                         rwbWJCorner(sf.baseHeight,sf.slope,pair[0][1]),
@@ -6203,6 +6254,25 @@ function waterfallPlanTopologicalCandidate(candidate){
                 return invalid('Long upper-water approach has '+lakeExposure.count+
                     ' unsupported bank edges; no safer upstream single-drop split. '+
                     'No terrain changed.');
+            }
+        }
+        if(nearLake.rows && nearLake.rows[0] && nearLake.rows[0].type==='approach' &&
+           nearLake.rows[0].tiles.length>0){
+            var anyLakeExp=topologyBankExposureV09042(nearLake.topologyZone,[upperWet,lowerWet],true);
+            if(anyLakeExp.risk>0){
+                var tuckedSingle=buildBalancedSingleV09042(true);
+                if(tuckedSingle){
+                    var tuckedExp=topologyBankExposureV09042(tuckedSingle.topologyZone,[upperWet,lowerWet],true);
+                    var tuckedApproachLen=(tuckedSingle.rows&&tuckedSingle.rows[0]&&tuckedSingle.rows[0].type==='approach')
+                        ?tuckedSingle.rows[0].tiles.length:0;
+                    if(tuckedExp.risk<anyLakeExp.risk && tuckedApproachLen<nearLake.rows[0].tiles.length){
+                        log('WATERFALL BANK-CONTAINMENT GUARD v0.9212: lower-shore approach ('+
+                            nearLake.rows[0].tiles.length+' tiles) exposed '+anyLakeExp.count+
+                            ' bank edge(s) (risk '+anyLakeExp.risk+' -> '+tuckedExp.risk+
+                            '); moving drop upstream ('+tuckedApproachLen+' approach tiles).');
+                        return tuckedSingle;
+                    }
+                }
             }
         }
         return nearLake;
