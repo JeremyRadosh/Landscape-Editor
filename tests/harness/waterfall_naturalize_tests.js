@@ -805,4 +805,81 @@ for (const natMode of ['off', 'low']) {
         'Exposed outer pool edge tiles (y=18, y=23) beside lower dry bank must be pruned inward (got y=' + poolYs.join(',') + ')');
 }
 
-console.log('PASS: Waterfall Settings Naturalize (Off/Low/High), multi-step independence, 2-tile bank containment, 90-degree side walls, dead-end overhang trimming, diagonal waterfall preservation, elevated-cliff guard, widening pool connectivity, tight-hill fallback, TC21 tight 3-drop naturalize, TC22 detached drop-island pruning, TC23 max drops & bank containment, per-waterfall independence, popup alerts, and persistence verified');
+// 13. TC24 regression (v0.9212):
+//     When a lower-shore single-drop waterfall has an upper corridor wider than the lower lake mouth
+//     (e.g. 12-tile upper mouth dropping into 10-tile lower mouth), the 2 outer corner tiles at the
+//     drop row must be promoted into the drop face instead of sticking out as protruding upper-water "ears"
+//     with 90-degree side waterfall walls.
+{
+    const h24 = buildSandbox(40, 30, (x, y) => {
+        // Upper lake on x=6..15, y=8..19 (12 tiles wide, waterHeight=144, baseHeight=14)
+        if (x >= 6 && x <= 15 && y >= 8 && y <= 19) return { b: 14, s: 0, w: 144 };
+        // Lower lake on x=19..28, y=9..18 (10 tiles wide — 1 tile narrower on each side, waterHeight=96, baseHeight=8)
+        if (x >= 19 && x <= 28 && y >= 9 && y <= 18) return { b: 8, s: 0, w: 96 };
+        // Dry corridor x=16..18, y=8..19 sloping down from upper plateau (b=20) to lower (b=14)
+        if (x <= 16) return { b: 20, s: 0, w: 0 };
+        if (x === 17) return { b: 18, s: 0, w: 0 };
+        if (x === 18) return { b: 16, s: 0, w: 0 };
+        return { b: 14, s: 0, w: 0 };
+    });
+    const auth = {};
+    for (let x = 16; x <= 18; x++) for (let y = 8; y <= 19; y++) auth[x + ',' + y] = true;
+    const upperMouth = [];
+    for (let y = 8; y <= 19; y++) upperMouth.push({ x: 15, y });
+    const lowerMouth = [];
+    for (let y = 9; y <= 18; y++) lowerMouth.push({ x: 19, y });
+    h24.ctx.riverWidth = 10;
+    h24.ctx.riverDepth = 3;
+    h24.ctx.waterLevel = 2;
+    const cand24 = {
+        upper: { z: 160, waterZ: 144 },
+        lower: { z: 112, waterZ: 96 },
+        requestedSteps: 1,
+        guideTiles: [{ x: 16, y: 13 }, { x: 17, y: 13 }, { x: 18, y: 13 }],
+        upperContact: upperMouth,
+        lowerContact: lowerMouth,
+        geometry: {
+            axis: 'x',
+            upperMouth: { long: 15, minCross: 8, maxCross: 19, width: 12 },
+            lowerMouth: { long: 19, minCross: 9, maxCross: 18, width: 10 },
+            mouthSpread: {}
+        }
+    };
+    h24.ctx.waterfallGetWaterCorridor = () => auth;
+    const rawPlan24 = h24.ctx.waterfallPlanTopologicalCandidate(cand24);
+    h24.ctx.waterfallValidateTopologyFaces(cand24, rawPlan24);
+    const plan24 = JSON.parse(JSON.stringify(rawPlan24));
+    assert.equal(plan24.valid, true, 'TC24 narrower-lower-mouth waterfall plan must remain valid after topological validation; warnings=' + (plan24.warnings || []).join(' | '));
+    assert.equal(plan24.dropTiles.length, 12, 'TC24 drop face must span all 12 tiles without protruding upper-water ears');
+    const faceDirs = new Set();
+    for (const f of plan24.dropTiles) for (const e of f.edges) faceDirs.add(e);
+    assert.equal(faceDirs.size, 1, 'TC24 drop face must have 1 straight orientation (0 side-wall ears); got dirs=' + Array.from(faceDirs).join(','));
+
+    // TC24b: When flanking banks drop down before the lower lake (e.g. x=17..18 flanked by lower ground b=14),
+    // 1-drop must pull the waterfall upstream so upper water does not stick out beyond the surrounding terrain.
+    const h24b = buildSandbox(40, 30, (x, y) => {
+        if (x >= 6 && x <= 15 && y >= 8 && y <= 19) return { b: 14, s: 0, w: 144 };
+        if (x >= 19 && x <= 28 && y >= 9 && y <= 18) return { b: 8, s: 0, w: 96 };
+        const inCorridor = (x >= 16 && x <= 18 && y >= 8 && y <= 19);
+        if (inCorridor) {
+            if (x === 16) return { b: 20, s: 0, w: 0 };
+            if (x === 17) return { b: 18, s: 0, w: 0 };
+            return { b: 16, s: 0, w: 0 };
+        }
+        // Flanking dry banks outside y=8..19: upper plateau ends at x=16, drops to lower level b=14 at x>=17
+        if (x <= 16) return { b: 20, s: 0, w: 0 };
+        return { b: 14, s: 0, w: 0 };
+    });
+    h24b.ctx.riverWidth = 10;
+    h24b.ctx.riverDepth = 3;
+    h24b.ctx.waterLevel = 2;
+    h24b.ctx.waterfallGetWaterCorridor = () => auth;
+    const rawPlan24b = h24b.ctx.waterfallPlanTopologicalCandidate(cand24);
+    h24b.ctx.waterfallValidateTopologyFaces(cand24, rawPlan24b);
+    const plan24b = JSON.parse(JSON.stringify(rawPlan24b));
+    assert.equal(plan24b.valid, true, 'TC24b bank-contained single-drop plan must be valid');
+    const dropXs24b = new Set(plan24b.dropTiles.map(t => t.x));
+    assert(!dropXs24b.has(18), 'TC24b single-drop must move upstream off x=18 so upper water does not stick out past flanking banks; got dropXs=' + Array.from(dropXs24b).join(','));
+}
+
+console.log('PASS: Waterfall Settings Naturalize (Off/Low/High), multi-step independence, 2-tile bank containment, 90-degree side walls, dead-end overhang trimming, diagonal waterfall preservation, elevated-cliff guard, widening pool connectivity, tight-hill fallback, TC21 tight 3-drop naturalize, TC22 detached drop-island pruning, TC23 max drops & bank containment, TC24 lower-shore ear trim, per-waterfall independence, popup alerts, and persistence verified');
