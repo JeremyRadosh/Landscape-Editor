@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9210 (Remove Waterfall Pool width setting & code; align waterfall settings order to Churn then Naturalize in both windows).
+// Landscape Editor — experimental v0.9211 (Unified critical precondition error popups for pause mode, scenario landscape lock, single-player, clearance checks, and runtime action errors).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9210";
+var PLUGIN_VERSION = "0.9211";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -25,7 +25,8 @@ var SECONDARY_POPUP_CLASSES_V09169 = [
     "rwb-tf-zones-appearance",
     "rwb-river-undo-picker",
     "rwb-visual-object-picker",
-    "rwb_boardwalk"
+    "rwb_boardwalk",
+    "rwb-alert-dialog"
 ];
 var riverClosingPopupSetV09169 = {};
 var riverVisualPickerRefreshClosingV09169 = false;
@@ -1365,10 +1366,159 @@ function loadUserSettings(){
 var isDrawing = false;
 var dragActive = false;
 var statusText = "Click Select River Path, then drag on the map.";
-function riverNotifyErrorV09145(title, message) {
-    if (typeof ui !== "undefined" && ui && typeof ui.showError === "function") {
-        ui.showError(title || PLUGIN_NAME, String(message || "An error occurred."));
+var RIVER_ALERT_WINDOW_CLASS_V09211 = "rwb-alert-dialog";
+function riverWrapAlertLinesV09211(text, maxChars) {
+    var limit = maxChars || 54;
+    var rawLines = String(text || "An error occurred.").split(/\r?\n/);
+    var out = [];
+    for (var i = 0; i < rawLines.length; i++) {
+        var line = rawLines[i];
+        if (!line) { out.push(""); continue; }
+        var words = line.split(/\s+/);
+        var cur = "";
+        for (var w = 0; w < words.length; w++) {
+            var word = words[w];
+            if (!cur) cur = word;
+            else if (cur.length + 1 + word.length <= limit) cur += " " + word;
+            else { out.push(cur); cur = word; }
+        }
+        if (cur) out.push(cur);
     }
+    return out.length ? out : ["An error occurred."];
+}
+function riverNotifyErrorV09145(title, message) {
+    var alertTitle = String(title || PLUGIN_NAME);
+    var alertMessage = String(message || "An error occurred.");
+    if (typeof ui === "undefined" || !ui) return;
+    if (typeof ui.openWindow !== "function") {
+        if (typeof ui.showError === "function") ui.showError(alertTitle, alertMessage);
+        return;
+    }
+    if (typeof ui.getWindow === "function") {
+        var existing = ui.getWindow(RIVER_ALERT_WINDOW_CLASS_V09211);
+        if (existing) {
+            if (typeof riverClosingPopupSetV09169 !== "undefined") riverClosingPopupSetV09169[RIVER_ALERT_WINDOW_CLASS_V09211] = true;
+            try { existing.close(); } catch (_err) {}
+            if (typeof riverClosingPopupSetV09169 !== "undefined") delete riverClosingPopupSetV09169[RIVER_ALERT_WINDOW_CLASS_V09211];
+        }
+    }
+    var lines = riverWrapAlertLinesV09211(alertMessage, 54);
+    var winW = 396;
+    var lineH = 14;
+    var startY = 24;
+    var widgets = [];
+    for (var li = 0; li < lines.length; li++) {
+        if (lines[li] !== "") {
+            widgets.push({
+                type: "label",
+                name: "alertLine_" + li,
+                x: 14,
+                y: startY + li * lineH,
+                width: winW - 28,
+                height: 14,
+                text: lines[li]
+            });
+        }
+    }
+    var btnY = Math.max(66, startY + lines.length * lineH + 14);
+    var winH = btnY + 34;
+    widgets.push({
+        type: "button",
+        name: "alertOkButton",
+        x: Math.floor((winW - 96) / 2),
+        y: btnY,
+        width: 96,
+        height: 24,
+        text: "OK",
+        onClick: function () {
+            if (typeof riverClosingPopupSetV09169 !== "undefined") riverClosingPopupSetV09169[RIVER_ALERT_WINDOW_CLASS_V09211] = true;
+            var w = typeof ui.getWindow === "function" ? ui.getWindow(RIVER_ALERT_WINDOW_CLASS_V09211) : null;
+            if (w) w.close();
+            if (typeof riverOnPopupClosedV09169 === "function") riverOnPopupClosedV09169(RIVER_ALERT_WINDOW_CLASS_V09211);
+        }
+    });
+    var desc = {
+        classification: RIVER_ALERT_WINDOW_CLASS_V09211,
+        title: alertTitle,
+        width: winW,
+        height: winH,
+        colours: [26, 26, 26],
+        widgets: widgets,
+        onClose: function () {
+            if (typeof riverOnPopupClosedV09169 === "function") riverOnPopupClosedV09169(RIVER_ALERT_WINDOW_CLASS_V09211);
+        }
+    };
+    if (typeof riverWorkflowPlaceV09006 === "function") desc = riverWorkflowPlaceV09006(desc);
+    ui.openWindow(desc);
+    if (typeof riverOnPopupOpenedV09169 === "function") riverOnPopupOpenedV09169(false, RIVER_ALERT_WINDOW_CLASS_V09211);
+}
+function riverCheckBuildPreconditionsV09211(actionLabel, opts) {
+    opts = opts || {};
+    var act = actionLabel || "building";
+    var issues = [];
+    if (opts.requireSinglePlayer !== false &&
+        typeof network !== "undefined" && network && network.mode !== "none") {
+        issues.push({
+            reason: "multiplayer",
+            title: "Single-Player Required",
+            shortText: "Switch to single-player mode.",
+            fullText: "Landscape Editor requires single-player mode before " + act + "."
+        });
+    }
+    if (opts.requireUnpaused !== false &&
+        typeof context !== "undefined" && context && context.paused === true &&
+        !(typeof cheats !== "undefined" && cheats && cheats.buildInPauseMode === true)) {
+        issues.push({
+            reason: "paused",
+            title: "Game Is Paused",
+            shortText: 'Unpause the game or enable "Build in Pause Mode" in Cheats.',
+            fullText: 'Unpause the game or enable "Build in Pause Mode" in the OpenRCT2 Cheats menu before ' + act + "."
+        });
+    }
+    if (opts.requireLandscapeChanges === true &&
+        typeof park !== "undefined" && park && typeof park.getFlag === "function" &&
+        park.getFlag("forbidLandscapeChanges") === true &&
+        !(typeof cheats !== "undefined" && cheats && cheats.sandboxMode === true)) {
+        issues.push({
+            reason: "forbid_landscape",
+            title: "Landscape Changes Forbidden",
+            shortText: 'Enable "Sandbox Mode" in Cheats (scenario forbids terrain edits).',
+            fullText: 'This scenario forbids landscape changes. Enable "Sandbox Mode" in the OpenRCT2 Cheats menu before ' + act + "."
+        });
+    }
+    if (opts.requireClearance === true &&
+        (typeof cheats === "undefined" || !cheats || cheats.disableClearanceChecks !== true)) {
+        issues.push({
+            reason: "clearance",
+            title: "Disable Clearance Checks Required",
+            shortText: 'Enable "Disable Clearance Checks" in Cheats.',
+            fullText: 'Enable "Disable Clearance Checks" in the OpenRCT2 Cheats menu before ' + act + "."
+        });
+    }
+    if (!issues.length) return { ok: true };
+    var title, msg;
+    if (issues.length === 1) {
+        title = issues[0].title;
+        msg = issues[0].fullText;
+    } else {
+        title = "Cannot Proceed (" + issues.length + " Issues)";
+        var bullets = [];
+        for (var bi = 0; bi < issues.length; bi++) {
+            bullets.push((bi + 1) + ". " + issues[bi].shortText);
+        }
+        msg = "Before " + act + ", please fix the following:\n\n" + bullets.join("\n");
+    }
+    statusText = msg;
+    log("ACTION BLOCKED (" + act + "): " + issues.map(function (it) { return it.reason; }).join(", ") + ".");
+    if (typeof refreshWindow === "function") refreshWindow();
+    riverNotifyErrorV09145(title, msg);
+    return {
+        ok: false,
+        reason: issues[0].reason,
+        reasons: issues.map(function (it) { return it.reason; }),
+        title: title,
+        message: msg
+    };
 }
 var generationInProgress = false;
 var savedTileSelection = null;
@@ -1396,7 +1546,7 @@ function riverSaveLogSnapshot(){
             message:'Saved Landscape Editor log ('+diagnosticEntries.length+' entries, '+snapshot.length+' chars).'};
     }catch(err){
         addDiagnostic('Could not save diagnostic snapshot: '+err,true);
-        ui.showError(PLUGIN_NAME,'Could not save diagnostic log; see OpenRCT2 console.');
+        riverNotifyErrorV09145(PLUGIN_NAME,'Could not save diagnostic log; see OpenRCT2 console.');
         return {ok:false,error:'Could not save diagnostic snapshot: '+String(err)};
     }
 }
@@ -1774,6 +1924,13 @@ function riverBuildWithFeedback(){
                 ]});
             if(typeof riverOnPopupOpenedV09169==="function")riverOnPopupOpenedV09169(false,"rwb-analysis-error");
             return;
+        }
+        if(typeof riverCheckBuildPreconditionsV09211==='function'){
+            var riverActLabel=riverAnalysisFlat?'building a river':'building a river with waterfalls';
+            if(!riverCheckBuildPreconditionsV09211(riverActLabel,{requireLandscapeChanges:true,requireClearance:!riverAnalysisFlat}).ok){
+                riverWorkClose();
+                return;
+            }
         }
         var undoSession = typeof riverBeginBuildUndoSessionV09146==='function'?riverBeginBuildUndoSessionV09146():null;
         function startTerrainPrepare(){
@@ -7934,6 +8091,8 @@ function waterfallWizardBuildAll(){
     if(waterfallWizardStarting||waterfallWizardBusy||waterfallBuildBusy||
        generationInProgress||waterfallTerrainFaultLocked||waterfallWizardBatchActive)return;
     if(typeof riverCloseConfirmDialogV09147==='function')riverCloseConfirmDialogV09147();
+    if(typeof riverCheckBuildPreconditionsV09211==='function'&&
+       !riverCheckBuildPreconditionsV09211('building waterfalls',{requireLandscapeChanges:true,requireClearance:true}).ok)return;
     waterfallWizardBatchQueue=[];
     // Start from the currently selected waterfall, then wrap to pending
     // earlier waterfalls so navigating past one never silently discards it.
@@ -7993,7 +8152,9 @@ function waterfallWizardUndo(){
        waterfallWizardBatchActive||generationInProgress||waterfallWizardUndoing)return;
     var idx=waterfallWizardIndex,c=riverWaterfallCandidates[idx],st=waterfallWizardSelections[idx];
     if(!waterfallUndoCanUndoV09142(idx))return;
-    if(typeof network!=='undefined'&&network.mode!=='none'){
+    if(typeof riverCheckBuildPreconditionsV09211==='function'){
+        if(!riverCheckBuildPreconditionsV09211('undoing a waterfall').ok)return;
+    }else if(typeof network!=='undefined'&&network.mode!=='none'){
         var mpUndoMsg='Waterfall undo requires single-player mode.';
         if(typeof statusText!=='undefined')statusText=mpUndoMsg;
         if(typeof refreshWindow==='function')refreshWindow();
@@ -10009,6 +10170,8 @@ function waterfallWizardBuild(){
         riverNotifyErrorV09145('Waterfall Construction Stopped',statusText);
         return;
     }
+    if(typeof riverCheckBuildPreconditionsV09211==='function'&&
+       !riverCheckBuildPreconditionsV09211('building waterfalls',{requireLandscapeChanges:true,requireClearance:true}).ok)return;
     waterfallWizardStarting=true;
     var ordinal=waterfallWizardIndex+1,perf={ordinal:ordinal,click:clickedAt,dispatched:false};
     waterfallWizardSetControlsBusy(true);
@@ -10073,14 +10236,18 @@ function waterfallWizardBuildCore(perf){
     }
     if(p.directWet&&p.rows.length){statusText='Unsafe wet-edge plan; no changes made.';refreshWindow();riverNotifyErrorV09145('Waterfall Build Blocked',statusText);return;}
     
-    if(typeof network!=='undefined'&&network.mode!=='none'){
-        statusText='Waterfall build requires single-player mode.';refreshWindow();riverNotifyErrorV09145('Single-Player Required',statusText);return;
-    }
-    if(typeof cheats==='undefined'||cheats.disableClearanceChecks!==true){
-        statusText='Enable Disable Clearance Checks in OpenRCT2 Cheats first.';
-        log('WATERFALL BUILD BLOCKED: Disable Clearance Checks is required.');refreshWindow();
-        riverNotifyErrorV09145('Disable Clearance Checks Required','Enable "Disable Clearance Checks" in the OpenRCT2 Cheats menu before building waterfalls.');
-        return;
+    if(typeof riverCheckBuildPreconditionsV09211==='function'){
+        if(!riverCheckBuildPreconditionsV09211('building waterfalls',{requireLandscapeChanges:true,requireClearance:true}).ok)return;
+    }else{
+        if(typeof network!=='undefined'&&network.mode!=='none'){
+            statusText='Waterfall build requires single-player mode.';refreshWindow();riverNotifyErrorV09145('Single-Player Required',statusText);return;
+        }
+        if(typeof cheats==='undefined'||cheats.disableClearanceChecks!==true){
+            statusText='Enable Disable Clearance Checks in OpenRCT2 Cheats first.';
+            log('WATERFALL BUILD BLOCKED: Disable Clearance Checks is required.');refreshWindow();
+            riverNotifyErrorV09145('Disable Clearance Checks Required','Enable "Disable Clearance Checks" in the OpenRCT2 Cheats menu before building waterfalls.');
+            return;
+        }
     }
     var obj=waterfallResolveObject();if(obj.error){statusText=obj.error;log('WATERFALL BUILD BLOCKED: '+obj.error);refreshWindow();riverNotifyErrorV09145('Waterfall Scenery Unavailable',obj.error);return;}
     waterfallWizardProgress('Preparing waterfall','Planning water, terrain and corner repairs');
@@ -10299,7 +10466,11 @@ function waterfallWizardBuildCore(perf){
                         ': expected base='+candidate.newBase+' style=0x'+
                         candidate.newSlope.toString(16)+'; result='+JSON.stringify(result)+
                         '. No terrain changed.');
-                    statusText='Waterfall slope preflight failed; no terrain changed. See log.';
+                    var reasonDetail=(result&&(result.errorMessage||result.errorTitle))
+                        ?String(result.errorMessage||result.errorTitle):'';
+                    statusText=reasonDetail
+                        ?('Waterfall build blocked: '+reasonDetail+' No terrain changed.')
+                        :'Waterfall slope preflight failed; no terrain changed. See log.';
                     refreshWindow();waterfallPreviewOpen();
                     riverNotifyErrorV09145('Waterfall Build Blocked',statusText);
                     waterfallWizardBatchStop('slope query rejected');return;
@@ -15792,7 +15963,9 @@ function riverUndoBuildAtIndexV09147(idx, keepPickerOpen) {
         waterfallWizardStarting || waterfallWizardUndoing || boardwalkWizardBusyV09138 ||
         riverUndoBusyV09146 || !riverCanUndoBuildV09146()) return;
     if (idx < 0 || idx >= riverUndoStackV09146.length) return;
-    if (typeof network !== 'undefined' && network.mode !== 'none') {
+    if (typeof riverCheckBuildPreconditionsV09211 === 'function') {
+        if (!riverCheckBuildPreconditionsV09211('undoing a river').ok) return;
+    } else if (typeof network !== 'undefined' && network.mode !== 'none') {
         if (typeof riverNotifyErrorV09145 === 'function')
             riverNotifyErrorV09145('Single-Player Required', 'River undo requires single-player mode.');
         return;
@@ -20276,8 +20449,8 @@ function riverFlushUnifiedSceneryV09152(styleKey, pendingMap, structural, label)
         addDiagnostic(styleMeta.diagPrefix + ' ' + label + ' skipped: no trees or shrubs selected (0/' + TROPICAL_TREE_MAX_SLOTS + ').', false);
         statusText = tMeta.noTreesStatus;
         if (typeof refreshWindow === 'function') refreshWindow();
-        if (typeof ui !== 'undefined' && ui && typeof ui.showError === 'function') {
-            ui.showError(tMeta.noTreesTitle, tMeta.noTreesBody);
+        if (typeof riverNotifyErrorV09145 === 'function') {
+            riverNotifyErrorV09145(tMeta.noTreesTitle, tMeta.noTreesBody);
         }
         return 'no_scenery';
     }
@@ -22717,6 +22890,8 @@ function boardwalkWizardAddV09138() {
     if (!boardwalkWizardActiveV09138 || boardwalkWizardBusyV09138 || boardwalkWizardBatchActiveV09138) return;
     var sec = boardwalkWizardSectionsV09138[boardwalkWizardIndexV09138];
     if (!sec || sec.state === 'built') return;
+    if (typeof riverCheckBuildPreconditionsV09211 === 'function' &&
+        !riverCheckBuildPreconditionsV09211('building a boardwalk').ok) return;
     boardwalkWizardBusyV09138 = true;
     boardwalkPreviewOpenV09138();
     boardwalkPlaceSectionV09138(sec, function (ok, placedLen) {
@@ -22734,6 +22909,8 @@ function boardwalkWizardUndoV09205() {
     if (!boardwalkWizardActiveV09138 || boardwalkWizardBusyV09138 || boardwalkWizardBatchActiveV09138) return;
     var sec = boardwalkWizardSectionsV09138[boardwalkWizardIndexV09138];
     if (!sec || sec.state !== 'built') return;
+    if (typeof riverCheckBuildPreconditionsV09211 === 'function' &&
+        !riverCheckBuildPreconditionsV09211('undoing a boardwalk').ok) return;
     var rec = sec.undoRecordV09205 || { footpaths: [], walls: [], footpathAdditions: [] };
     var addList = (rec.footpathAdditions || []).slice();
     var wallList = (rec.walls || []).slice();
@@ -22803,6 +22980,8 @@ function boardwalkWizardUndoV09205() {
 
 function boardwalkWizardAddAllV09138() {
     if (!boardwalkWizardActiveV09138 || boardwalkWizardBusyV09138 || boardwalkWizardBatchActiveV09138) return;
+    if (typeof riverCheckBuildPreconditionsV09211 === 'function' &&
+        !riverCheckBuildPreconditionsV09211('building boardwalks').ok) return;
     var queue = [];
     var len = boardwalkWizardSectionsV09138.length;
     for (var n = 0; n < len; n++) {
@@ -23080,14 +23259,14 @@ function generateRiver(overrideTiles, completedCallback, constructionOptions) {
     if (generationInProgress) return;
     var planningStartedAt = Date.now();
     if (generateWater && (waterLevel < 1 || waterLevel > riverDepth)) {
-        ui.showError(PLUGIN_NAME, "Water Level must be less than or equal to River Depth.");
+        riverNotifyErrorV09145(PLUGIN_NAME, "Water Level must be less than or equal to River Depth.");
         statusText = "Invalid Water Level: choose a level no greater than River Depth.";
         refreshWindow();
         if(completedCallback)completedCallback(false);else riverWorkClose();
         return;
     }
     if (riverPoints.length < 2) {
-        ui.showError(PLUGIN_NAME, "Please draw a river path by dragging across the map first.");
+        riverNotifyErrorV09145(PLUGIN_NAME, "Please draw a river path by dragging across the map first.");
         if(completedCallback)completedCallback(false);else riverWorkClose();
         return;
     }
@@ -23099,19 +23278,19 @@ function generateRiver(overrideTiles, completedCallback, constructionOptions) {
         })
         : buildRiverTileList());
     if (tiles.length === 0) {
-        ui.showError(PLUGIN_NAME, "No valid river tiles were found. Please redraw the path within the playable map area.");
+        riverNotifyErrorV09145(PLUGIN_NAME, "No valid river tiles were found. Please redraw the path within the playable map area.");
         if(completedCallback)completedCallback(false);else riverWorkClose();
         return;
     }
     if (tiles.length > 2000) {
-        ui.showError(PLUGIN_NAME, "This test build supports up to 2,000 river tiles per generation. Shorten the river or reduce its width.");
+        riverNotifyErrorV09145(PLUGIN_NAME, "This test build supports up to 2,000 river tiles per generation. Shorten the river or reduce its width.");
         if(completedCallback)completedCallback(false);else riverWorkClose();
         return;
     }
     var terrain = buildRiverTerrainPlan(tiles, terrainBuildQueue ? riverPaintedBedExclusions : null, constructionOptions);
     if (terrain.error) {
         addDiagnostic(terrain.error, true);
-        ui.showError(PLUGIN_NAME, terrain.error);
+        riverNotifyErrorV09145(PLUGIN_NAME, terrain.error);
         statusText = "Generation not started: the test area does not meet the flat-terrain requirement.";
         refreshWindow();
         if(completedCallback)completedCallback(false);else riverWorkClose();
@@ -23126,7 +23305,7 @@ function generateRiver(overrideTiles, completedCallback, constructionOptions) {
     }
     if (operations.error) {
         addDiagnostic(operations.error, true);
-        ui.showError(PLUGIN_NAME, operations.error);
+        riverNotifyErrorV09145(PLUGIN_NAME, operations.error);
         statusText = "Generation not started: bank tiles could not be arranged into connected rings.";
         refreshWindow();
         if(completedCallback)completedCallback(false);else riverWorkClose();
@@ -25440,7 +25619,10 @@ function tfCollectSmoothRegionV09186(origMap) {
 
 function tfSmoothTerrainV09186() {
     if (tfWorkingBusyV09175 || tfSceneryConfirmBusyV09175 || !tfSelectedTileListV09175.length) return;
-    if (typeof network !== "undefined" && network && network.mode !== "none") {
+    if (typeof riverCheckBuildPreconditionsV09211 === "function") {
+        var preSmooth = riverCheckBuildPreconditionsV09211("smoothing terrain", { requireLandscapeChanges: true });
+        if (!preSmooth.ok) { tfStatusTextV09175 = preSmooth.message; refreshWindow(); return; }
+    } else if (typeof network !== "undefined" && network && network.mode !== "none") {
         tfStatusTextV09175 = "Terraforming smooth requires single player mode.";
         riverNotifyErrorV09145(PLUGIN_NAME, tfStatusTextV09175);
         refreshWindow();
@@ -25752,7 +25934,13 @@ function tfApplyZoneSceneryV09187(onDone) {
         finishEarly("Zones & Styles is Off (turn it on to place scenery).", { placed: 0, total: 0, edgePainted: 0, disabled: true });
         return;
     }
-    if (typeof network !== "undefined" && network && network.mode !== "none") {
+    if (typeof riverCheckBuildPreconditionsV09211 === "function") {
+        var preZone = riverCheckBuildPreconditionsV09211("placing terrain scenery");
+        if (!preZone.ok) {
+            finishEarly(preZone.message, { placed: 0, total: 0, edgePainted: 0, error: preZone.reason });
+            return;
+        }
+    } else if (typeof network !== "undefined" && network && network.mode !== "none") {
         tfStatusTextV09175 = "Terraforming scenery requires single player mode.";
         riverNotifyErrorV09145(PLUGIN_NAME, tfStatusTextV09175);
         finishEarly(tfStatusTextV09175, { placed: 0, total: 0, edgePainted: 0, error: "multiplayer" });
@@ -25955,7 +26143,10 @@ function tfApplyZoneSceneryV09187(onDone) {
 
 function tfStartElevateToolV09175() {
     if (tfWorkingBusyV09175 || tfSceneryConfirmBusyV09175 || !tfSelectedTileListV09175.length) return;
-    if (typeof network !== "undefined" && network && network.mode !== "none") {
+    if (typeof riverCheckBuildPreconditionsV09211 === "function") {
+        var preElev = riverCheckBuildPreconditionsV09211("sculpting terrain", { requireLandscapeChanges: true });
+        if (!preElev.ok) { tfStatusTextV09175 = preElev.message; refreshWindow(); return; }
+    } else if (typeof network !== "undefined" && network && network.mode !== "none") {
         tfStatusTextV09175 = "Terraforming elevation requires single player mode.";
         riverNotifyErrorV09145(PLUGIN_NAME, tfStatusTextV09175);
         refreshWindow();
@@ -26041,6 +26232,10 @@ function tfStartElevateToolV09175() {
 
 function tfUndoLastBuildV09175() {
     if (tfWorkingBusyV09175 || tfSceneryConfirmBusyV09175 || !tfUndoStackV09175.length) return;
+    if (typeof riverCheckBuildPreconditionsV09211 === "function") {
+        var preTfUndo = riverCheckBuildPreconditionsV09211("undoing terrain changes");
+        if (!preTfUndo.ok) { tfStatusTextV09175 = preTfUndo.message; refreshWindow(); return; }
+    }
     cancelDrawingTool();
     tfLiveSculptUndoRefV09185 = null;
     var rec = tfUndoStackV09175.pop();
@@ -27516,7 +27711,10 @@ function spPromptSceneryOverwriteV09191(scan, style, targetSnaps) {
 
 function spApplySceneryV09191() {
     if (spWorkingBusyV09191 || spSceneryConfirmBusyV09191 || !spSelectedTileListV09191.length) return;
-    if (typeof network !== "undefined" && network && network.mode !== "none") {
+    if (typeof riverCheckBuildPreconditionsV09211 === "function") {
+        var preSp = riverCheckBuildPreconditionsV09211("applying scenery");
+        if (!preSp.ok) { spStatusTextV09191 = preSp.message; refreshWindow(); return; }
+    } else if (typeof network !== "undefined" && network && network.mode !== "none") {
         spStatusTextV09191 = "Scenery Painting requires single player mode.";
         riverNotifyErrorV09145(PLUGIN_NAME, spStatusTextV09191);
         refreshWindow();
@@ -27571,6 +27769,10 @@ function spDonePaintV09191() {
 
 function spUndoLastBuildV09191() {
     if (spWorkingBusyV09191 || spSceneryConfirmBusyV09191 || !spUndoStackV09191.length) return;
+    if (typeof riverCheckBuildPreconditionsV09211 === "function") {
+        var preSpUndo = riverCheckBuildPreconditionsV09211("undoing scenery");
+        if (!preSpUndo.ok) { spStatusTextV09191 = preSpUndo.message; refreshWindow(); return; }
+    }
     cancelDrawingTool();
     var rec = spUndoStackV09191.pop();
     var placedScenery = rec.placedSceneryV09187 || [];

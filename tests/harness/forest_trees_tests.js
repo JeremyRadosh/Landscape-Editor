@@ -49,7 +49,14 @@ function buildSandbox(smallSceneryObjects, W = 50, H = 40) {
         tileSelection: { range: null, tiles: [] },
         tool: null,
         getWindow() { return null; },
-        openWindow() { return { close() {}, bringToFront() {}, findWidget() { return null; } }; },
+        openWindow(desc) {
+            if (desc && desc.classification === 'rwb-alert-dialog') {
+                const msg = (desc.widgets || []).filter(w => w.type === 'label').map(w => w.text).join('\n');
+                uiErrors.push({ title: desc.title, message: msg });
+                logs.push('SHOW_ERROR: ' + msg);
+            }
+            return { close() {}, bringToFront() {}, findWidget() { return null; } };
+        },
         registerMenuItem() {},
         showError(t, m) { uiErrors.push({ title: t, message: m }); logs.push('SHOW_ERROR: ' + m); }
     };

@@ -66,6 +66,7 @@ const map = {
 const sandbox = {
     map,
     network: { mode: 'none' },
+    cheats: { disableClearanceChecks: true },
     context: {
         setTimeout(f) { f(); return 1; },
         clearTimeout() {},
@@ -169,6 +170,7 @@ function runHybridCrossingTest(pts, buildTerrain) {
     const tSandbox = {
         map: tMap,
         network: { mode: 'none' },
+        cheats: { disableClearanceChecks: true },
         context: {
             setTimeout(f) { f(); return 1; },
             clearTimeout() {},
@@ -320,6 +322,7 @@ for (const dropAfterX of [56, 57]) {
     const cSandbox = {
         map: cMap,
         network: { mode: 'none' },
+        cheats: { disableClearanceChecks: true },
         context: {
             setTimeout(f) { f(); return 1; },
             clearTimeout() {},

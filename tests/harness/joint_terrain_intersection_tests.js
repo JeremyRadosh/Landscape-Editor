@@ -77,7 +77,7 @@ function buildWorld(W, H) {
     const sandbox = {
         map, ui, context, objectManager,
         network: { mode: 'none' },
-        cheats: { disableSupportLimits: true },
+        cheats: { disableSupportLimits: true, disableClearanceChecks: true },
         park: { cash: 100000 },
         console: { log(msg) { logs.push(String(msg)); } },
         registerPlugin() {}
