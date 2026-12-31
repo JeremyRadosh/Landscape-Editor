@@ -119,7 +119,13 @@ function createHarness(opts) {
         tool: null,
         tileSelection: { range: null, tiles: [] },
         getWindow(cls) { return windows.get(cls) || null; },
-        openWindow(desc) { return createWindow(desc); },
+        openWindow(desc) {
+            if (desc && desc.classification === 'rwb-alert-dialog') {
+                const msg = (desc.widgets || []).filter(w => w.type === 'label').map(w => w.text).join('\n');
+                uiErrors.push({ title: desc.title, message: msg });
+            }
+            return createWindow(desc);
+        },
         registerMenuItem(name, fn) { menuItems[name] = fn; },
         activateTool(t) { ui.tool = t; },
         showError(t, m) { uiErrors.push({ title: t, message: m }); }

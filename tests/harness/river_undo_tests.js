@@ -109,7 +109,13 @@ function createHarness(opts) {
         tool: null,
         tileSelection: { range: null, tiles: [] },
         getWindow(cls) { return windows.get(cls) || null; },
-        openWindow(desc) { return createWindow(desc); },
+        openWindow(desc) {
+            if (desc && desc.classification === 'rwb-alert-dialog') {
+                const msg = (desc.widgets || []).filter(w => w.type === 'label').map(w => w.text).join('\n');
+                uiErrors.push({ title: desc.title, message: msg });
+            }
+            return createWindow(desc);
+        },
         registerMenuItem(name, fn) { menuItems[name] = fn; },
         activateTool(t) { ui.tool = t; },
         showError(t, m) { uiErrors.push({ title: t, message: m }); }
@@ -596,6 +602,9 @@ function confirmDialog(h, accept = true) {
     h.ctx.riverBuildWithFeedback();
     h.flush();
     assert.equal(h.uiErrors.length, 1);
+    const alertWin = h.ui.getWindow('rwb-alert-dialog');
+    assert(alertWin, 'Too-short path must open red pseudo-modal alert dialog');
+    alertWin.findWidget('alertOkButton').onClick();
     assert.equal(mainWin.findWidget('undoRiverButton').isDisabled, true);
 
     // 4 valid builds on non-overlapping Y rows -> stack caps at 3 and reverts in LIFO order

@@ -101,6 +101,10 @@ function buildSandbox(W, H, initCell, sharedStore) {
             getWindow() { return null; },
             openWindow(cfg) {
                 if (cfg.classification && cfg.classification.indexOf('waterfall') >= 0) wfWin = cfg;
+                if (cfg.classification === 'rwb-alert-dialog') {
+                    const body = (cfg.widgets || []).filter(w => w.type === 'label').map(w => w.text).join('\n');
+                    logs.push('ALERT_DIALOG: [' + cfg.title + '] ' + body);
+                }
                 return { close() {}, bringToFront() {}, findWidget() { return null; } };
             },
             showError(t, m) { logs.push('SHOW_ERROR: ' + m); },
@@ -634,13 +638,83 @@ for (const natMode of ['off', 'low']) {
     assert.equal(natPlan.naturalizeMode, 'high', 'Per-waterfall Naturalize override applies even when main default is Off');
     assert.equal(h.ctx.waterfallNaturalizeMode, 'off', 'Global default remains unchanged by per-waterfall override');
 
-    // Verify clicking Build with Disable Clearance Checks OFF surfaces a popup error dialog and leaves waterfall pending
+    // Verify clicking Build with Disable Clearance Checks OFF opens red pseudo-modal alert dialog and leaves waterfall pending
     h.ctx.cheats.disableClearanceChecks = false;
     h.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
     assert.equal(JSON.parse(JSON.stringify(h.ctx.waterfallWizardSelections))[0].state, 'pending',
         'Blocked build must leave waterfall pending');
-    assert(h.logs.some(l => l.startsWith('SHOW_ERROR:') && l.includes('Disable Clearance Checks')),
-        'Disable Clearance Checks off must show popup alert');
+    assert(h.logs.some(l => l.startsWith('ALERT_DIALOG:') && l.includes('Disable Clearance Checks')),
+        'Disable Clearance Checks off must show red alert dialog');
+
+    // Verify Build All also blocks upfront when Disable Clearance Checks is OFF
+    const prevErrCount = h.logs.filter(l => l.startsWith('ALERT_DIALOG:')).length;
+    h.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build All').onClick();
+    assert(h.logs.filter(l => l.startsWith('ALERT_DIALOG:')).length > prevErrCount,
+        'Build All must show red alert dialog when Disable Clearance Checks is off');
+
+    // Verify stacked alerts: Paused + Disable Clearance Checks off both appear in ONE alert dialog
+    h.ctx.cheats.buildInPauseMode = false;
+    h.ctx.context.paused = true;
+    h.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    const stackedAlert = h.logs.filter(l => l.startsWith('ALERT_DIALOG:')).slice(-1)[0] || '';
+    assert(stackedAlert.includes('2 Issues') && stackedAlert.includes('Build in Pause Mode') && stackedAlert.includes('Disable Clearance Checks'),
+        'Multiple precondition failures must stack into one alert dialog; got: ' + stackedAlert);
+
+    // Verify Game Paused alone blocks Build with a clear alert dialog
+    h.ctx.cheats.disableClearanceChecks = true;
+    h.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(h.ctx.waterfallWizardSelections))[0].state, 'pending',
+        'Paused game without Build in Pause Mode must leave waterfall pending');
+    const pauseAlert = h.logs.filter(l => l.startsWith('ALERT_DIALOG:')).slice(-1)[0] || '';
+    assert(pauseAlert.includes('Game Is Paused') && pauseAlert.includes('Build in Pause Mode'),
+        'Paused game without Build in Pause Mode must show clear alert dialog');
+
+    // Verify Scenario Forbid Landscape Changes without Sandbox Mode blocks Build with a clear alert dialog
+    h.ctx.cheats.buildInPauseMode = true;
+    h.ctx.park = { getFlag: (f) => f === 'forbidLandscapeChanges' };
+    h.ctx.cheats.sandboxMode = false;
+    h.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(h.ctx.waterfallWizardSelections))[0].state, 'pending',
+        'forbidLandscapeChanges without Sandbox Mode must leave waterfall pending');
+    const landAlert = h.logs.filter(l => l.startsWith('ALERT_DIALOG:')).slice(-1)[0] || '';
+    assert(landAlert.includes('Landscape Changes Forbidden') && landAlert.includes('Sandbox Mode'),
+        'forbidLandscapeChanges without Sandbox Mode must show clear alert dialog');
+
+    // Verify Sandbox Mode + Build in Pause Mode allow the build to proceed
+    h.ctx.cheats.sandboxMode = true;
+    h.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(h.ctx.waterfallWizardSelections))[0].state, 'built',
+        'Enabling Build in Pause Mode and Sandbox Mode must allow waterfall build to proceed');
+
+    // Verify Option A: hilly river blocks upfront in riverBuildWithFeedback when Disable Clearance Checks is OFF
+    const hEarlyBlock = buildSandbox(55, 42, (x) => ({ b: (x >= 24 && x <= 32) ? 20 : 14, s: 0 }));
+    hEarlyBlock.ctx.cheats.disableClearanceChecks = false;
+    hEarlyBlock.ctx.riverWidth = 4;
+    hEarlyBlock.ctx.riverDepth = 3;
+    hEarlyBlock.ctx.waterLevel = 2;
+    const earlyPts = [];
+    for (let x = 10; x <= 44; x++) earlyPts.push({ x, y: 21 });
+    hEarlyBlock.ctx.riverPoints = earlyPts;
+    hEarlyBlock.ctx.riverStrokeStarts = [0];
+    hEarlyBlock.ctx.riverBuildWithFeedback();
+    assert(hEarlyBlock.logs.some(l => l.startsWith('ALERT_DIALOG:') && l.includes('Disable Clearance Checks')),
+        'Hilly river Build River must warn upfront with red alert dialog when Disable Clearance Checks is off');
+    assert.equal(hEarlyBlock.ctx.map.getTile(15, 21).elements[0].waterHeight, 0,
+        'Blocked hilly river must not dig or flood any terrain');
+
+    // Verify flat river still builds when Disable Clearance Checks is OFF
+    const hFlatOk = buildSandbox(40, 30, () => ({ b: 14, s: 0 }));
+    hFlatOk.ctx.cheats.disableClearanceChecks = false;
+    hFlatOk.ctx.riverWidth = 2;
+    hFlatOk.ctx.riverDepth = 3;
+    hFlatOk.ctx.waterLevel = 2;
+    const flatPts = [];
+    for (let x = 8; x <= 30; x++) flatPts.push({ x, y: 15 });
+    hFlatOk.ctx.riverPoints = flatPts;
+    hFlatOk.ctx.riverStrokeStarts = [0];
+    hFlatOk.ctx.riverBuildWithFeedback();
+    assert(hFlatOk.ctx.map.getTile(18, 15).elements[0].waterHeight > 0,
+        'Flat river must still build without requiring Disable Clearance Checks');
 }
 
 // 11. TC21 & TC22 regressions (v0.9201):
