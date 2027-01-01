@@ -13,6 +13,7 @@ const source = fs.readFileSync(pluginPath, 'utf8');
 function createHarness(opts) {
     const sharedStore = (opts && opts.sharedStore) || {};
     const uiErrors = [];
+    const textInputs = [];
     const walls = (opts && opts.walls) || [
         { index: 3, identifier: 'rct2.scenery_wall.wallwf32', name: 'Waterfall', baseImageId: 60001 },
         { index: 7, identifier: 'fidwell.v1.scenery_wall.wallwf32', name: 'Waterfall (Colorable)', baseImageId: 60002 },
@@ -69,6 +70,7 @@ function createHarness(opts) {
         const win = {
             classification: desc.classification,
             title: desc.title,
+            colours: desc.colours,
             width: desc.width,
             height: desc.height,
             get tabIndex() { return activeTab; },
@@ -116,7 +118,8 @@ function createHarness(opts) {
         getWindow(cls) { return windows.get(cls) || null; },
         openWindow(desc) { return createWindow(desc); },
         registerMenuItem(name, cb) { menuItems[name] = cb; },
-        showError(t, m) { uiErrors.push({ t, m }); }
+        showError(t, m) { uiErrors.push({ t, m }); },
+        showTextInput(desc) { textInputs.push(desc); }
     };
 
     const sandbox = {
@@ -157,7 +160,7 @@ function createHarness(opts) {
     const ctx = vm.createContext(sandbox);
     new vm.Script(source, { filename: pluginPath }).runInContext(ctx, { timeout: 10000 });
     sandbox.__registered.main();
-    return { ctx, ui, sharedStore, menuItems, uiErrors };
+    return { ctx, ui, sharedStore, menuItems, uiErrors, textInputs };
 }
 
 // 1. Pre-populated built-in defaults + Legacy format: 1 plugin.store.json migration
@@ -212,7 +215,7 @@ function createHarness(opts) {
 
     assert.equal(win.findWidget('landscapingTotalLabel').text, 'With edge: 12 tiles');
     win.tabIndex = 3; // Styles tab
-    assert.equal(win.height, 514, 'Styles tab height in Natural mode is 514px');
+    assert.equal(win.height, 540, 'Styles tab height in Natural mode is 540px');
     assert.equal(win.title, 'Landscape Editor - Styles');
     assert.equal(win.findWidget('stylesTabTitleLabel').text, 'Styles');
     assert.equal(win.findWidget('stylesTabNameBox').isDisabled, true, 'Built-in style name is locked');
@@ -288,7 +291,7 @@ function createHarness(opts) {
     // Open Styles tab, switch Type to Boardwalk (1), click Save As...
     win.tabIndex = 3;
     win.findWidget('stylesTabCategoryDropdown').onChange(1); // Boardwalk -> Riverwalk
-    assert.equal(win.height, 438, 'Styles tab height in Boardwalk mode is 438px');
+    assert.equal(win.height, 464, 'Styles tab height in Boardwalk mode is 464px');
     assert.equal(win.findWidget('riverwalkStraightenDropdown'), null, 'Auto-straighten moved out of Styles tab');
     win.findWidget('stylesTabSaveAsButton').onClick();
 
@@ -490,4 +493,112 @@ function createHarness(opts) {
     assert(Array.from(win.findWidget('stylesTabStyleDropdown').items).includes('Grand Canal'));
 }
 
-console.log('PASS: Modal Edit Style, Save As validation, custom rename/delete fallback, legacy migration, and cross-park preservation verified');
+// 6. Shareable Style Codes (v0.9215): Export Natural & Boardwalk, invalid code alert, Import editable name + built-in/custom collision
+{
+    const sharedStore = {};
+    const h = createHarness({ sharedStore });
+    h.menuItems['Landscape Editor']();
+    const win = h.ui.getWindow('river-waterfall-builder');
+    win.tabIndex = 3; // Styles tab
+
+    // Export built-in Forest (Natural) -> opens showTextInput with compact LE1:... code
+    const exportBtn = win.findWidget('stylesTabExportButton');
+    const importBtn = win.findWidget('stylesTabImportButton');
+    assert(exportBtn && importBtn, 'Export Style... and Import Style... buttons must exist on Styles tab');
+    assert.equal(exportBtn.y, importBtn.y, 'Export and Import buttons share the bottom utility row');
+    exportBtn.onClick();
+    assert.equal(h.textInputs.length, 1, 'Export opens showTextInput');
+    const forestCode = h.textInputs[0].initialValue;
+    assert(forestCode.startsWith('LE1:'), 'Exported code must start with LE1: prefix');
+
+    // Invalid/malformed code -> opens Bordeaux Red alert dialog and does not open import confirm
+    importBtn.onClick();
+    assert.equal(h.textInputs.length, 2, 'Import opens showTextInput');
+    h.textInputs[1].callback('NOT_A_VALID_STYLE_CODE');
+    const alertWin = h.ui.getWindow('rwb-alert-dialog');
+    assert(alertWin, 'Invalid style code must open red alert dialog');
+    assert.deepEqual(Array.from(alertWin.colours), [26, 26, 26], 'Alert dialog must be Bordeaux Red');
+    assert.equal(h.ui.getWindow('rwb-style-import'), null, 'Invalid code must not open Import confirmation dialog');
+    alertWin.close();
+
+    // Import exported Forest code -> Teal modal opens pre-filled with "Forest", warns built-in cannot be overwritten, Confirm disabled
+    importBtn.onClick();
+    h.textInputs[2].callback(forestCode);
+    const impWin = h.ui.getWindow('rwb-style-import');
+    assert(impWin, 'Valid LE1 code must open Import Style confirmation dialog');
+    assert.deepEqual(Array.from(impWin.colours), [9, 9, 9], 'Import Style confirmation dialog must be Teal');
+    assert.equal(impWin.findWidget('importStyleNameBox').text, 'Grassy', 'Name field pre-filled with exported style name');
+    assert.equal(impWin.findWidget('importStyleNameBox').maxLength, 25, 'Import name field capped at 25 characters');
+    assert.equal(impWin.findWidget('importStyleConfirmButton').isDisabled, true, 'Cannot overwrite a built-in style name');
+    assert(impWin.findWidget('importStyleStatusLabel').text.toLowerCase().includes('built-in'), 'Status warns built-in name conflict');
+
+    // Rename to a unique custom name -> enables Import button, saves new custom Natural style
+    impWin.findWidget('importStyleNameBox').setText('Shared Pines');
+    assert.equal(impWin.findWidget('importStyleConfirmButton').isDisabled, false, 'Unique name enables Import button');
+    assert.equal(impWin.findWidget('importStyleConfirmButton').text, 'Import', 'Unique name shows Import button label');
+    impWin.findWidget('importStyleConfirmButton').onClick();
+    assert.equal(h.ui.getWindow('rwb-style-import'), null, 'Confirming import closes dialog');
+    const importedStyle = sharedStore['OpenAI.RiverWaterfallBuilder.UserPreferences.v1'].styles.find(s => s.name === 'Shared Pines');
+    assert(importedStyle && importedStyle.styleType === 'natural' && !importedStyle.isBuiltIn, 'Imported Natural style persisted as custom style');
+    const originalId = importedStyle.id;
+
+    // Export "Shared Pines" after changing tree density to low, then re-import -> detects custom collision & switches button to Overwrite
+    win.findWidget('sceneryTreeDensityDropdown').onChange(0); // low
+    win.findWidget('stylesTabSaveButton').onClick();
+    win.findWidget('stylesTabExportButton').onClick();
+    const sharedPinesCode = h.textInputs[3].initialValue;
+
+    // Restore density to high locally, then import the low-density code -> Cancel preserves high, Overwrite replaces in-place preserving id
+    win.findWidget('sceneryTreeDensityDropdown').onChange(2); // high
+    win.findWidget('stylesTabSaveButton').onClick();
+
+    win.findWidget('stylesTabImportButton').onClick();
+    h.textInputs[4].callback(sharedPinesCode);
+    const impOverwriteCancel = h.ui.getWindow('rwb-style-import');
+    assert.equal(impOverwriteCancel.findWidget('importStyleConfirmButton').isDisabled, false, 'Existing custom name allows Overwrite');
+    assert.equal(impOverwriteCancel.findWidget('importStyleConfirmButton').text, 'Overwrite', 'Button switches to Overwrite on custom collision');
+    assert(impOverwriteCancel.findWidget('importStyleStatusLabel').text.includes('already exists'), 'Status warns style already exists');
+    impOverwriteCancel.findWidget('importStyleCancelButton').onClick();
+    assert.equal(sharedStore['OpenAI.RiverWaterfallBuilder.UserPreferences.v1'].styles.find(s => s.id === originalId).treeDensity, 'high',
+        'Cancel leaves existing custom style unchanged');
+
+    win.findWidget('stylesTabImportButton').onClick();
+    h.textInputs[5].callback(sharedPinesCode);
+    const impOverwriteDo = h.ui.getWindow('rwb-style-import');
+    impOverwriteDo.findWidget('importStyleConfirmButton').onClick();
+    const overwritten = sharedStore['OpenAI.RiverWaterfallBuilder.UserPreferences.v1'].styles.find(s => s.id === originalId);
+    assert(overwritten, 'Overwrite preserves existing custom style id');
+    assert.equal(overwritten.treeDensity, 'low', 'Overwrite replaces settings with imported values');
+    assert.equal(sharedStore['OpenAI.RiverWaterfallBuilder.UserPreferences.v1'].styles.filter(s => s.name === 'Shared Pines').length, 1,
+        'Overwrite does not duplicate the style entry');
+
+    // Boardwalk style export/import round-trip (category switches automatically on import)
+    win.findWidget('stylesTabCategoryDropdown').onChange(1); // Boardwalk
+    win.findWidget('stylesTabExportButton').onClick();
+    const boardwalkCode = h.textInputs[6].initialValue;
+    assert(boardwalkCode.startsWith('LE1:'), 'Boardwalk export produces LE1: code');
+    win.findWidget('stylesTabCategoryDropdown').onChange(0); // Switch back to Natural before importing Boardwalk
+    win.findWidget('stylesTabImportButton').onClick();
+    h.textInputs[7].callback(boardwalkCode);
+    const impBw = h.ui.getWindow('rwb-style-import');
+    impBw.findWidget('importStyleNameBox').setText('Venice Canal');
+    impBw.findWidget('importStyleConfirmButton').onClick();
+    const bwStyle = sharedStore['OpenAI.RiverWaterfallBuilder.UserPreferences.v1'].styles.find(s => s.name === 'Venice Canal');
+    assert(bwStyle && bwStyle.styleType === 'boardwalk' && !bwStyle.isBuiltIn, 'Imported Boardwalk style persisted as boardwalk custom style');
+    assert.equal(win.findWidget('stylesTabCategoryDropdown').selectedIndex, 1, 'Styles tab switches to Boardwalk category after importing a Boardwalk style');
+
+    // Regression: stock flower beds ("Gardens" tg1..tg21) appear in Shrubs & Flowers even when scggardn scenery group is not loaded
+    const hGardens = createHarness({
+        sharedStore: {},
+        smallScenery: [
+            { index: 0, identifier: 'rct2.scenery_small.tco', name: 'Oak Tree', flags: (1 << 28) | 1, baseImageId: 85004 },
+            { index: 1, identifier: 'rct2.scenery_small.tg1', name: 'Gardens', flags: 0x00020064, baseImageId: 85010, sceneryGroups: [] },
+            { index: 2, identifier: 'custom.scenery_small.fbed1', name: 'Flowerbeds', flags: 1, baseImageId: 85011, sceneryGroups: [] }
+        ]
+    });
+    const availShrubs = hGardens.ctx.riverGetAvailableShrubsAndRocksV09149();
+    assert(availShrubs.some(s => s.identifier === 'rct2.scenery_small.tg1'), 'Stock Gardens flower bed (tg1) must appear in Shrubs & Flowers without scggardn');
+    assert(availShrubs.some(s => s.identifier === 'custom.scenery_small.fbed1'), 'Plural Flowerbeds must appear in Shrubs & Flowers');
+}
+
+console.log('PASS: Modal Edit Style, Save As validation, custom rename/delete fallback, legacy migration, cross-park preservation, and Shareable Style Codes verified');

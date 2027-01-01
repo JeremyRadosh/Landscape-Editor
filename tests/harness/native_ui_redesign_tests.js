@@ -344,7 +344,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
 
     // Open Styles tab natively -> verify Natural layout (486px) & zero overlap
     openStylesTabForStyle(win, 'Natural', 'Grassy');
-    assert.equal(win.height, 514);
+    assert.equal(win.height, 540);
     assert.equal(win.title, 'Landscape Editor - Styles');
     assert.equal(win.findWidget('stylesTabTitleLabel').text, 'Styles');
     assert.equal(win.findWidget('stylesTabNameBox').isDisabled, true, 'Built-in style name must be read-only');
@@ -566,7 +566,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     win.findWidget('drawModeDropdown').onChange(0); // Back to Freehand Drag
     assert.equal(win.findWidget('riverwalkStraightenDropdown').isDisabled, false, 'Auto-straighten must re-enable in Freehand Drag mode');
     const edRw = openStylesTabForStyle(win, 'Boardwalk', 'Riverwalk');
-    assert.equal(edRw.height, 438, 'Styles tab for Boardwalk must measure 438px cleanly');
+    assert.equal(edRw.height, 464, 'Styles tab for Boardwalk must measure 464px cleanly');
     assert.equal(edRw.findWidget('riverwalkStraightenDropdown'), null, 'Auto-straighten dropdown must not appear on Styles tab');
     assert.equal(edRw.findWidget('sceneryTreeDensityDropdown').isVisible, false, 'Tree density dropdown must hide for Boardwalk');
     assert.equal(edRw.findWidget('sceneryShrubDensityDropdown').isVisible, false, 'Shrub density dropdown must hide for Boardwalk');
@@ -762,7 +762,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
 
     // Switching Styles tab category/style keeps Natural 486px height cleanly
     const edForest = openStylesTabForStyle(winReload, 'Natural', 'Forest');
-    assert.equal(edForest.height, 514, 'Forest Styles tab must measure 514px for header + Surface + Trees + Shrubs & Flowers');
+    assert.equal(edForest.height, 540, 'Forest Styles tab must measure 540px for header + Surface + Trees + Shrubs & Flowers + Import/Export');
     assert.equal(edForest.findWidget('canalWallStyleButton').isVisible, false);
     assert.equal(edForest.findWidget('rockyTreesCountLabel').isVisible, true);
     assert.equal(edForest.findWidget('rockyShrubsCountLabel').isVisible, true);
@@ -771,11 +771,11 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     assertNoNonGroupOverlap(edForest.widgets, 'Styles tab (Forest)');
 
     const edRocky = openStylesTabForStyle(winReload, 'Natural', 'Rocky Shore');
-    assert.equal(edRocky.height, 514);
+    assert.equal(edRocky.height, 540);
     assertNoNonGroupOverlap(edRocky.widgets, 'Styles tab (Rocky Shore)');
 
     const edGrassy = openStylesTabForStyle(winReload, 'Natural', 'Grassy');
-    assert.equal(edGrassy.height, 514);
+    assert.equal(edGrassy.height, 540);
     assert.equal(edGrassy.findWidget('rockyTreeSlotDensity_0').isDisabled, true);
     assertNoNonGroupOverlap(edGrassy.widgets, 'Styles tab (Grassy)');
 
@@ -836,9 +836,9 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     const win = h.ui.getWindow('river-waterfall-builder');
     assert.equal(win.height, 490);
 
-    // Open Riverwalk inside Styles tab (438px)
+    // Open Riverwalk inside Styles tab (464px)
     const ed = openStylesTabForStyle(win, 'Boardwalk', 'Riverwalk');
-    assert.equal(ed.height, 438);
+    assert.equal(ed.height, 464);
     for (const w of ed.widgets.filter(x => x.isVisible !== false)) {
         assert(w.x >= 0 && w.x + w.width <= ed.width, 'Styles tab Boardwalk widget fits horizontally: ' + (w.name || w.text));
         assert(w.y >= 43 && w.y + w.height <= ed.height, 'Styles tab Boardwalk widget fits vertically: ' + (w.name || w.text));
@@ -915,7 +915,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     const win2 = h2.ui.getWindow('river-waterfall-builder');
     assert.equal(win2.height, 490);
     const ed2 = openStylesTabForStyle(win2, 'Boardwalk', 'Riverwalk');
-    assert.equal(ed2.height, 438);
+    assert.equal(ed2.height, 464);
     assert.equal(ed2.findWidget('riverwalkBinStyleButton').tooltip, 'Bin style: Litter Bin (click to change)');
     assert.equal(ed2.findWidget('riverwalkLightStyleButton').tooltip, 'Light style: Daisy Lamp (click to change)');
     assert.equal(ed2.findWidget('riverwalkBenchStyleButton').tooltip, 'Bench style: Bench (click to change)');
@@ -937,7 +937,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
 
     // Open Tropical Beach in Styles tab
     const edTb = openStylesTabForStyle(win, 'Natural', 'Tropical Beach');
-    assert.equal(edTb.height, 514, 'Tropical Beach Styles tab must use 514px height');
+    assert.equal(edTb.height, 540, 'Tropical Beach Styles tab must use 540px height');
     for (const w of edTb.widgets.filter(x => x.isVisible !== false)) {
         assert(w.x >= 0 && w.x + w.width <= edTb.width, 'Tropical Beach widget fits horizontally: ' + (w.name || w.text));
         assert(w.y >= 43 && w.y + w.height <= edTb.height, 'Tropical Beach widget fits vertically: ' + (w.name || w.text));
@@ -1052,7 +1052,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
 
     // Switching to Forest shows Forest's independent Trees, Shrubs & Densities inside Styles tab
     const ed2For = openStylesTabForStyle(win2, 'Natural', 'Forest');
-    assert.equal(ed2For.height, 514);
+    assert.equal(ed2For.height, 540);
     assert.equal(ed2For.findWidget('rockyTreesCountLabel').text, 'Trees: None');
     assert.equal(ed2For.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Flowers: 1 / 5', 'Pre-populated Forest resolves Bush (tsh0)');
     assert.equal(ed2For.findWidget('sceneryTreeDensityDropdown').selectedIndex, 2, 'Pre-populated Forest tree density starts High');
