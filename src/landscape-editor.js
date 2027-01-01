@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9213 (Linked/unlinked X & Y brush sizes with offset-preserving boundary stop and Square/Round brush shapes across Terrain, Scenery, and Water Features Eraser).
+// Landscape Editor — experimental v0.9214 (River construction performance optimization: memoize riverbed rasterization, cache surface lookups in Forest bank painting, and tighten undo snapshot footprint).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9213";
+var PLUGIN_VERSION = "0.9214";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -555,6 +555,14 @@ function riverInvalidateHighlightCacheV09208() {
     riverHighlightKeySet = {};
     riverHighlightCachedStrokes = 0;
     riverHighlightWidthSignature = "";
+    if (typeof riverPaintedBedCacheTilesV09214 !== "undefined") {
+        riverPaintedBedCacheTilesV09214 = null;
+        riverPaintedBedCacheKeyV09214 = "";
+    }
+    if (typeof riverRasterGeoCacheMapV09214 !== "undefined") {
+        riverRasterGeoCacheMapV09214 = {};
+        riverRasterGeoCacheCountV09214 = 0;
+    }
 }
 var riverPreviewDismissedAfterBuild = false;
 var riverLastBuiltFixtureV09134 = null;
@@ -2209,7 +2217,20 @@ function analyzeRiverTerrain(){
     refreshWindow();
 }
 // Conservative first construction experiment: only contiguous flat centerline runs.
+var riverPaintedBedCacheKeyV09214 = "";
+var riverPaintedBedCacheTilesV09214 = null;
+var riverRasterGeoCacheMapV09214 = {};
+var riverRasterGeoCacheCountV09214 = 0;
 function getPaintedRiverbedTiles() {
+    var ignoreErase = !!(typeof riverIgnoreEraseMaskV09155 !== "undefined" && riverIgnoreEraseMaskV09155);
+    var cacheKey = (typeof riverPathSignature === "function" ? riverPathSignature() : "") +
+        "|s:" + (riverStrokeStarts ? riverStrokeStarts.join(",") : "") +
+        "|ie:" + (ignoreErase ? "1" : "0") +
+        "|st:" + (typeof riverwalkStraightenMode !== "undefined" ? riverwalkStraightenMode : "") +
+        "|dm:" + (typeof riverDrawModeV09160 !== "undefined" ? riverDrawModeV09160 : "");
+    if (riverPaintedBedCacheTilesV09214 && riverPaintedBedCacheKeyV09214 === cacheKey) {
+        return riverPaintedBedCacheTilesV09214.slice();
+    }
     var original=riverPoints, seen={},result=[];
     for(var i=0;i<riverStrokeStarts.length;i++){
         var from=riverStrokeStarts[i],to=i+1<riverStrokeStarts.length?riverStrokeStarts[i+1]:original.length;
@@ -2222,7 +2243,9 @@ function getPaintedRiverbedTiles() {
         }
     }
     riverPoints=original;
-    return result;
+    riverPaintedBedCacheKeyV09214 = cacheKey;
+    riverPaintedBedCacheTilesV09214 = result;
+    return result.slice();
 }
 function riverSpillKey(group) {
     var first=group.tiles[0]||{x:-1,y:-1};
@@ -16089,31 +16112,35 @@ function riverBeginBuildUndoSessionV09146() {
     if (riverActiveBuildUndoV09146 && riverActiveBuildUndoV09146.committed) {
         riverFreezeBuildModifiedTilesV09147(riverActiveBuildUndoV09146, true);
     }
-    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (var i = 0; i < riverPoints.length; i++) {
-        var pt = riverPoints[i];
-        if (pt.x < minX) minX = pt.x;
-        if (pt.x > maxX) maxX = pt.x;
-        if (pt.y < minY) minY = pt.y;
-        if (pt.y > maxY) maxY = pt.y;
-    }
-    var margin = Math.max(Math.ceil(riverWidth / 2) + riverDepth * 3 + landscapingWidth + 16, 28);
-    minX = Math.max(0, minX - margin);
-    minY = Math.max(0, minY - margin);
-    maxX = Math.min(map.size.x - 1, maxX + margin);
-    maxY = Math.min(map.size.y - 1, maxY + margin);
+    var margin = Math.max(Math.ceil(riverWidth / 2) + riverDepth * 2 + landscapingWidth + 8, 16);
     var surfaces = [], surfaceMap = {};
-    for (var y = minY; y <= maxY; y++) {
-        for (var x = minX; x <= maxX; x++) {
-            var sf = getSurface(x, y);
-            if (!sf) continue;
-            var key = x + ',' + y;
-            surfaceMap[key] = true;
-            surfaces.push({
-                x: x, y: y,
-                baseHeight: sf.baseHeight, slope: sf.slope || 0, waterHeight: sf.waterHeight || 0,
-                surfaceStyle: sf.surfaceStyle, edgeStyle: sf.edgeStyle
-            });
+    var maxMapX = map.size.x - 1, maxMapY = map.size.y - 1;
+    var step = Math.max(1, Math.floor(margin / 2));
+    var strokeEndSet = {};
+    if (riverStrokeStarts && riverStrokeStarts.length > 1) {
+        for (var si = 1; si < riverStrokeStarts.length; si++) {
+            strokeEndSet[riverStrokeStarts[si] - 1] = true;
+            strokeEndSet[riverStrokeStarts[si]] = true;
+        }
+    }
+    for (var i = 0; i < riverPoints.length; i++) {
+        if (i !== 0 && i !== riverPoints.length - 1 && (i % step) !== 0 && !strokeEndSet[i]) continue;
+        var pt = riverPoints[i];
+        var sx0 = Math.max(0, pt.x - margin), sx1 = Math.min(maxMapX, pt.x + margin);
+        var sy0 = Math.max(0, pt.y - margin), sy1 = Math.min(maxMapY, pt.y + margin);
+        for (var y = sy0; y <= sy1; y++) {
+            for (var x = sx0; x <= sx1; x++) {
+                var key = x + ',' + y;
+                if (surfaceMap[key]) continue;
+                var sf = getSurface(x, y);
+                if (!sf) continue;
+                surfaceMap[key] = true;
+                surfaces.push({
+                    x: x, y: y,
+                    baseHeight: sf.baseHeight, slope: sf.slope || 0, waterHeight: sf.waterHeight || 0,
+                    surfaceStyle: sf.surfaceStyle, edgeStyle: sf.edgeStyle
+                });
+            }
         }
     }
     var copyPts = [];
@@ -18611,17 +18638,38 @@ function buildRiverTileList(widthOverride, includeSlopes) {
         var rwTiles = riverRasterizeRiverwalkTilesV09125(riverPoints, effectiveWidth, includeSlopes, skipStraighten);
         return applyEraseFilter ? riverFilterErasedTilesV09155(rwTiles) : rwTiles;
     }
-    var line=buildWorkingCentreline(effectiveWidth),result=[];
-    if(line.length<2)return result;
-    var g=rwbRasterGeometryV09033(line,effectiveWidth);
-    while(g.next<line.length)rwbRasterSegmentV09033(g);
-    for(var y=g.minY;y<=g.maxY;y++){
-        var row=g.rows[y];if(!row)continue;
-        for(var x=g.minX;x<=g.maxX;x++){
-            if(!row[x])continue;
-            var surface=getSurface(x,y);
-            if(riverIsOwnedSurface(surface)&&(includeSlopes||surface.slope===0))result.push({x:x,y:y});
+    var ptsKey = effectiveWidth + "|" + (riverPoints ? riverPoints.length : 0) + "|";
+    if (riverPoints && riverPoints.length) {
+        for (var pk = 0; pk < riverPoints.length; pk++) ptsKey += riverPoints[pk].x + "," + riverPoints[pk].y + ";";
+    }
+    var rawCoords = null;
+    if (Object.prototype.hasOwnProperty.call(riverRasterGeoCacheMapV09214, ptsKey)) {
+        rawCoords = riverRasterGeoCacheMapV09214[ptsKey];
+    } else {
+        var line=buildWorkingCentreline(effectiveWidth);
+        rawCoords=[];
+        if(line.length>=2){
+            var g=rwbRasterGeometryV09033(line,effectiveWidth);
+            while(g.next<line.length)rwbRasterSegmentV09033(g);
+            for(var y=g.minY;y<=g.maxY;y++){
+                var row=g.rows[y];if(!row)continue;
+                for(var x=g.minX;x<=g.maxX;x++){
+                    if(row[x])rawCoords.push({x:x,y:y});
+                }
+            }
         }
+        if (riverRasterGeoCacheCountV09214 >= 16) {
+            riverRasterGeoCacheMapV09214 = {};
+            riverRasterGeoCacheCountV09214 = 0;
+        }
+        riverRasterGeoCacheMapV09214[ptsKey] = rawCoords;
+        riverRasterGeoCacheCountV09214++;
+    }
+    var result=[];
+    for(var ri=0;ri<rawCoords.length;ri++){
+        var rc=rawCoords[ri];
+        var surface=getSurface(rc.x,rc.y);
+        if(riverIsOwnedSurface(surface)&&(includeSlopes||surface.slope===0))result.push({x:rc.x,y:rc.y});
     }
     return applyEraseFilter ? riverFilterErasedTilesV09155(result) : result;
 }
@@ -19716,16 +19764,23 @@ function riverPaintForestV09102(bedTiles,bankTiles,joinMode){
         return {skipped:'Load both Dirt & Grass Clumps and Rock terrain surface objects in this park'};
     var core=(bedTiles||[]).concat(bankTiles||[]);
     var items=core.concat(riverLandscapingExtrasV09108(bedTiles,bankTiles,joinMode));
-    var cells={},i,p,key,s;
+    var cells={},surfCache={},i,p,key,s;
+    function getCachedSurf(tx,ty){
+        var ck=tx+','+ty;
+        if(Object.prototype.hasOwnProperty.call(surfCache,ck))return surfCache[ck];
+        var sf=getSurface(tx,ty);
+        surfCache[ck]=sf||null;
+        return surfCache[ck];
+    }
     for(i=0;i<items.length;i++){
         p=items[i];if(!p||!Number.isInteger(p.x)||!Number.isInteger(p.y))continue;
         if(joinMode&&p.oldWater!==0)continue; // Do not repaint existing waterways.
         key=p.x+','+p.y;
         if(cells[key])continue;
-        s=getSurface(p.x,p.y);
+        s=getCachedSurf(p.x,p.y);
         if(!s||!riverIsOwnedSurface(s))continue;
         if(typeof s.surfaceStyle!=='number')return {skipped:'surfaceStyle unavailable'};
-        cells[key]={x:p.x,y:p.y,wet:s.waterHeight>0,old:s.surfaceStyle,
+        cells[key]={x:p.x,y:p.y,sf:s,wet:s.waterHeight>0,old:s.surfaceStyle,
             isBed:!joinMode&&i<(bedTiles||[]).length,dist:99,rock:false,
             outerOnly:!!p.landscapeOuter,landscapeOuter:!!p.landscapeOuter};
     }
@@ -19740,16 +19795,26 @@ function riverPaintForestV09102(bedTiles,bankTiles,joinMode){
     for(i=0;i<all.length;i++){
         p=cells[all[i]];
         if(p.wet||p.isBed){p.dist=0;continue;}
-        for(var dy=-3;dy<=3;dy++)for(var dx=-3;dx<=3;dx++){
-            var neighbour=getSurface(p.x+dx,p.y+dy);
-            if(neighbour&&neighbour.waterHeight>0){
-                var dist=Math.max(Math.abs(dx),Math.abs(dy));
-                if(dist<p.dist)p.dist=dist;
+        if(p.outerOnly)continue;
+        // Ring 1 (Chebyshev dist 1): check 8 immediate neighbors first and short-circuit.
+        var foundDist=99,dx,dy,neighbour;
+        for(dy=-1;dy<=1&&foundDist>1;dy++)for(dx=-1;dx<=1;dx++){
+            if(!dx&&!dy)continue;
+            neighbour=getCachedSurf(p.x+dx,p.y+dy);
+            if(neighbour&&neighbour.waterHeight>0){foundDist=1;break;}
+        }
+        // Ring 2 (Chebyshev dist 2): only checked if ring 1 had no water.
+        if(foundDist>2){
+            for(dy=-2;dy<=2&&foundDist>2;dy++)for(dx=-2;dx<=2;dx++){
+                if(Math.max(Math.abs(dx),Math.abs(dy))!==2)continue;
+                neighbour=getCachedSurf(p.x+dx,p.y+dy);
+                if(neighbour&&neighbour.waterHeight>0){foundDist=2;break;}
             }
         }
+        p.dist=foundDist;
         // Only the first two bank rings may contain rocky outcrops.
         // Outer bank rings and extra Edge halo rings receive Dirt & Grass Clumps only.
-        if(p.dist<=2&&!p.outerOnly)candidates.push(p);
+        if(p.dist<=2)candidates.push(p);
     }
     // Identify convex dry shoreline tips from actual WATER geometry.
     // A straight shoreline normally has only one water-facing cardinal
@@ -19762,11 +19827,11 @@ function riverPaintForestV09102(bedTiles,bankTiles,joinMode){
         p=candidates[i];
         var wetSides=0,wetAround=0,cardinalWet=[false,false,false,false];
         for(var d=0;d<4;d++){
-            s=getSurface(p.x+dirs[d][0],p.y+dirs[d][1]);
+            s=getCachedSurf(p.x+dirs[d][0],p.y+dirs[d][1]);
             if(s&&s.waterHeight>0){wetSides++;cardinalWet[d]=true;}
         }
         for(d=0;d<8;d++){
-            s=getSurface(p.x+around[d][0],p.y+around[d][1]);
+            s=getCachedSurf(p.x+around[d][0],p.y+around[d][1]);
             if(s&&s.waterHeight>0)wetAround++;
         }
         var adjacentWet=(cardinalWet[0]&&(cardinalWet[2]||cardinalWet[3]))||
@@ -19865,16 +19930,16 @@ function riverPaintForestV09102(bedTiles,bankTiles,joinMode){
         var style=(p.outerOnly||p.dist>=3)?grassIndex:
             (p.rock?rockIndex:grassIndex);
         if(style===p.old)continue;
-        edits.push({x:p.x,y:p.y,old:p.old,style:style});
+        edits.push({x:p.x,y:p.y,sf:p.sf,old:p.old,style:style});
     }
     // One texture transaction, with verified rollback if any setter fails.
     var written=[],failure=null;
     try{
         for(i=0;i<edits.length;i++){
-            p=edits[i];s=getSurface(p.x,p.y);
+            p=edits[i];s=p.sf||getSurface(p.x,p.y);
             if(!s||s.surfaceStyle!==p.old)throw Error('Stale surface at '+p.x+','+p.y);
             written.push(p);s.surfaceStyle=p.style;
-            if(getSurface(p.x,p.y).surfaceStyle!==p.style)
+            if(s.surfaceStyle!==p.style)
                 throw Error('Readback mismatch at '+p.x+','+p.y);
         }
     }catch(e){failure=String(e);}
