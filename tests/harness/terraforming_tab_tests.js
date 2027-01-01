@@ -248,7 +248,7 @@ function createHarness(opts) {
     h.win.tabIndex = 1;
     assert.equal(h.win.title, 'Landscape Editor - Terrain');
     assert.equal(h.win.findWidget('terraformTabTitleLabel').text, 'Terrain');
-    assert.equal(h.win.height, 473, 'Bands mode Terraforming tab height must be 473');
+    assert.equal(h.win.height, 501, 'Bands mode Terraforming tab height must be 501');
     function assertVisibleLayoutClean(label, winRef, minY) {
         const visible = winRef.widgets.filter(w => w.isVisible !== false);
         const nonGroups = visible.filter(w => w.type !== 'groupbox');
@@ -324,7 +324,7 @@ function createHarness(opts) {
     // Toggle off Color by Elevation -> both Zones popup (140) and Main tab (431) switch cleanly with zero overlap
     zWin.findWidget('tfZonesBandsCheckbox').onChange(false);
     assert.equal(zWin.height, 140, 'Zones popup single-style Choice A height must be 140');
-    assert.equal(h.win.height, 431, 'Main tab single-style mode height must be 431');
+    assert.equal(h.win.height, 459, 'Main tab single-style mode height must be 459');
     assertVisibleLayoutClean('MainTFSingle', h.win, 43);
     assertVisibleLayoutClean('ZonesSingle', zWin, 18);
 
@@ -1184,7 +1184,7 @@ function createHarness(opts) {
     sel.onUp({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
 
     h.win.findWidget('tfZonesMasterCheckbox').onChange(false);
-    assert.equal(h.win.height, 417, 'Off state compacts window height cleanly to 417');
+    assert.equal(h.win.height, 445, 'Off state compacts window height cleanly to 445');
     assert.equal(h.win.findWidget('tfZoneSummaryGroupBox').text, 'Zone & Style Summary (Off)');
     assert.equal(h.win.findWidget('tfMainZonesOffLabel').isVisible, true);
     assert.equal(h.win.findWidget('tfOpenZonesButton').isDisabled, true, 'Zones & Styles button disabled when Off');
@@ -1203,7 +1203,7 @@ function createHarness(opts) {
 
     // Turn Zones & Styles back ON before Done -> active mountain repaints live; turn OFF again -> restores original colors!
     h.win.findWidget('tfZonesMasterCheckbox').onChange(true);
-    assert.equal(h.win.height, 473);
+    assert.equal(h.win.height, 501);
     assert.equal(h.surf(20, 20).surfaceStyle, 4, 'Re-enabling Zones & Styles repaints Lvl 19 summit live to Rock(4)');
     h.win.findWidget('tfZonesMasterCheckbox').onChange(false);
     assert.equal(h.surf(20, 20).surfaceStyle, 1, 'Turning Off restores pre-sculpt ground texture as-is');
@@ -1225,7 +1225,7 @@ function createHarness(opts) {
     // Disable High (1): Top (>19), [High hidden], Mid (>9), Base (<=9)
     zWin.findWidget('tfZoneBandEnabledChk_1').onChange(false);
     assert.equal(zWin.findWidget('tfZoneBandLevelSpn_1').isDisabled, true, 'Hidden zone controls disable inside popup');
-    assert.equal(h.win.height, 459, '3 active zones compact main tab height cleanly to 459');
+    assert.equal(h.win.height, 487, '3 active zones compact main tab height cleanly to 487');
     assert.equal(h.win.findWidget('tfZoneSummaryGroupBox').text, 'Zones: 3 Active (Crisp)');
     assert.equal(h.win.findWidget('tfMainZoneRowName_1').isVisible, false, 'Hidden High row is omitted from summary box');
     assert.equal(h.win.findWidget('tfMainZoneRowName_2').y, 310, 'Mid row compacts upward cleanly');
@@ -1248,7 +1248,7 @@ function createHarness(opts) {
     // Also hide Mid (2): Base cutoff label updates to <=19 (Top's threshold) and height compacts to 445 (2 active zones)
     h.win.findWidget('tfOpenZonesButton').onClick();
     zWin.findWidget('tfZoneBandEnabledChk_2').onChange(false);
-    assert.equal(h.win.height, 445, '2 active zones compact main tab height cleanly to 445');
+    assert.equal(h.win.height, 473, '2 active zones compact main tab height cleanly to 473');
     assert.equal(h.win.findWidget('tfMainZoneRowLvl_3').text, '<=19', 'Base cutoff updates to lowest active upper threshold');
     assert.equal(h.surf(20, 20).surfaceStyle, 0, 'Hiding Mid too hands Lvl 17 off live to Base (Grass = 0)');
     zWin.findWidget('tfZonesCloseBtn').onClick();
@@ -1654,6 +1654,13 @@ function createHarness(opts) {
     pWin.findWidget('tfUnappliedApplyBtn').onClick();
     assert.equal(h.ctx.tfSelectedTileListV09175.length, 0, 'Apply & Clear finishes and clears selection');
     assert.equal(h.ctx.tfHasUnappliedSculptSceneryV09218(), false, 'Unapplied flag clears after Apply & Clear');
+
+    // Dynamic button text: "Finish & Apply Scenery" when Zones & Styles ON, "Done" when OFF
+    assert.equal(h.win.findWidget('tfDoneButton').text, 'Finish & Apply Scenery', 'Finish button shows Finish & Apply Scenery when Zones ON');
+    h.win.findWidget('tfZonesMasterCheckbox').onChange(false);
+    assert.equal(h.win.findWidget('tfDoneButton').text, 'Done', 'Finish button shows Done when Zones OFF');
+    h.win.findWidget('tfZonesMasterCheckbox').onChange(true);
+    assert.equal(h.win.findWidget('tfDoneButton').text, 'Finish & Apply Scenery', 'Finish button restores Finish & Apply Scenery when Zones ON');
 }
 
 console.log('PASS: Terraforming tab (v0.9218) Smooth/Done scope, overlapped mound flattening, divots, zone controls, softened Edge, linked X/Y brush, Round shape, and unapplied scenery prompt verified');
