@@ -2,7 +2,7 @@
 
 > Build realistic rivers, stepped waterfalls, canal-style Riverwalks, sculpted mountains/hillsides, and themed scenery directly inside OpenRCT2—complete with elevation-zoned terrain styling, scenery painting, shared preset management, and full build undo.
 
-[![Latest Release](https://img.shields.io/badge/release-v0.9212%20(Beta)-0ea5e9)](https://github.com/JeremyRadosh/Landscape-Editor/releases/latest)
+[![Latest Release](https://img.shields.io/badge/release-v0.9220%20(Beta)-0ea5e9)](https://github.com/JeremyRadosh/Landscape-Editor/releases/latest)
 [![Download Plugin](https://img.shields.io/badge/download-landscape--editor.js-22c55e)](https://github.com/JeremyRadosh/Landscape-Editor/releases/latest)
 [![OpenRCT2 Plugin API](https://img.shields.io/badge/OpenRCT2%20API-v127-blue)](https://openrct2.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](https://github.com/JeremyRadosh/Landscape-Editor/blob/main/LICENSE)
@@ -11,24 +11,24 @@
   <img src="https://raw.githubusercontent.com/JeremyRadosh/Landscape-Editor/main/docs/media/hero-waterway.PNG" alt="Landscape Editor Water Features tab beside Grassy rivers and stepped waterfalls in OpenRCT2" width="760">
 </p>
 <p align="center">
-  <em>Building styled waterways and stepped waterfalls with <strong>Landscape Editor</strong> in OpenRCT2 (v0.9212).</em>
+  <em>Building styled waterways and stepped waterfalls with <strong>Landscape Editor</strong> in OpenRCT2 (v0.9220).</em>
 </p>
 
 ---
 
 ## What It Does
 
-- **Draw natural waterways on owned land:** Sketch across flat terrain, hills, cliffs, or existing water using **Freehand Drag** or **Point-to-Point** mode; **Landscape Editor** carves the riverbed, slopes the banks, fills water, and blends existing river/lake joins automatically.
-- **Turn terrain drops into stepped waterfalls:** The interactive **Waterfall Construction** wizard lets you tune drop counts, **Naturalize** jaggedness (`Off` / `Low` / `High`), waterfall wall color, and **Waterfall churn**, even along steep, tight, or diagonal hillsides.
-- **Sculpt graded terrain & mountains:** Select custom footprints (`1x1`–`64x64`), raise or lower hills with **Peak/Base Slope** grading (`10:1`–`1:1`, **Rounded Top** / **Flat Top**, **Curve** presets), **Smooth**, elevation bands (**Zones 1–4**), softened outer **Edge** blending, and natural surface/scenery application on **Done**.
-- **Paint scenery anywhere & manage unified styles:** Paint ground/walls and scattered foliage on any selected land region (with **Scenery only (leave terrain as-is)** opt-out), and customize, duplicate (**Save As...**), or delete styles once in the dedicated **Styles** tab with unsaved-draft protection.
-- **Edit safely without guesswork:** Toggle **Highlight riverbed only** to spot gaps inside wide rivers/lakes, trim paths with the configurable **Erase** brush, review highlighted scenery conflicts and spillover warnings before terrain changes, get clear red alert prompts if required cheats or pause settings are missing, or revert entire builds with **Undo**.
+- **Draw natural waterways or fill basins on owned land:** Sketch across flat terrain, hills, cliffs, or existing water using **Freehand Drag** or **Point-to-Point** mode, or switch to **Fill Basin** to flood any enclosed valley/canyon to your chosen water level with automatic **Natural** or **Riverwalk** shoreline styling.
+- **Turn terrain drops into stepped waterfalls:** The interactive **Waterfall Construction** wizard lets you tune drop counts, **Naturalize** jaggedness (`Off` / `Low` / `High`), waterfall wall color, and **Waterfall churn**, even along steep, tight, stepped, or diagonal hillsides.
+- **Sculpt graded terrain & mountains:** Select custom footprints (`1x1`–`64x64`, **Square** or **Round**, linked/unlinked **X** & **Y**), raise or lower hills smoothly with **Peak/Base Slope** grading (`10:1`–`1:1`, **Rounded Top** / **Flat Top**, **Curve** presets), **Smooth**, elevation bands (**Zones 1–4**), softened outer **Edge** blending, and **Finish & Apply Scenery** (with a prompt if you clear or leave the tab before applying).
+- **Paint scenery anywhere & share unified styles:** Paint ground/walls and scattered foliage on any selected land region (with **Scenery only (leave terrain as-is)** opt-out), and customize, duplicate (**Save As...**), delete, or **Export / Import** shareable `LE1:...` style codes in the dedicated **Styles** tab with unsaved-draft protection.
+- **Edit safely without guesswork:** Toggle **Highlight riverbed only** to spot gaps inside wide rivers/lakes, trim paths with the configurable **Erase** brush (`1x1`–`64x64`, Square or Round, with live drag preview), review highlighted scenery conflicts and spillover warnings before terrain changes, get clear red alert prompts if required cheats or pause settings are missing, or revert entire builds with **Undo**.
 
 ---
 
 ## Installation
 
-1. Download **`landscape-editor.js`** from the [**Latest GitHub Release (`v0.9212`)**](https://github.com/JeremyRadosh/Landscape-Editor/releases/latest).
+1. Download **`landscape-editor.js`** from the [**Latest GitHub Release (`v0.9220`)**](https://github.com/JeremyRadosh/Landscape-Editor/releases/latest).
 2. Copy **`landscape-editor.js`** into your OpenRCT2 `plugin/` directory:
    - **Windows:** `%USERPROFILE%\Documents\OpenRCT2\plugin\landscape-editor.js`
    - **macOS:** `~/Library/Application Support/OpenRCT2/plugin/landscape-editor.js`
@@ -44,9 +44,9 @@
 
 ### 1. Flexible Path Drawing, Highlight Toggle & Precision Erase
 
-- **Draw Mode (`Freehand Drag` vs. `Point-to-Point`):** Drag freehand curves across the map, or switch to **Point-to-Point** to click corners with a live straight-line preview (double-click the last tile to finish a chain). When using **Boardwalk** bank mode with **Freehand Drag**, **Straighten** (`Strong`, `Medium`, `Low`, `Off`) keeps canal runs crisp and right-angled.
+- **Draw Mode (`Freehand Drag`, `Point-to-Point`, `Fill Basin`):** Drag freehand curves across the map, switch to **Point-to-Point** to click corners with a live straight-line preview (double-click the last tile to finish a chain), or pick **Fill Basin** to click inside any enclosed valley/canyon, tune the target **Water Level** live, and flood-fill it with **Natural** or **Riverwalk** shoreline styling (with a 3-way **Remove & Fill / Keep & Fill / Cancel** prompt when existing scenery is present). When using **Riverwalk** bank mode with **Freehand Drag**, **Straighten** (`Strong`, `Medium`, `Low`, `Off`) keeps canal runs crisp and right-angled.
 - **Highlight riverbed only:** Toggle between previewing the full waterway footprint (riverbed + banks + edge, including any targeted diagonal bend relief corners, default) and highlighting only the riverbed water channel so missed interior gaps stand out clearly before you build.
-- **Continue Drawing & Precision Erase (`1x1`–`8x8`):** Clicking **Select Path** preserves your current strokes so you can extend branches or patch sections. Switch to **Erase** (`1x1`–`8x8`) to carve openings or trim sections cleanly—banks, boardwalks, and edges automatically re-wrap around the surviving bed.
+- **Continue Drawing & Precision Erase (`1x1`–`64x64`):** Clicking **Select Path** preserves your current strokes so you can extend branches or patch sections. Switch to **Erase** (`1x1`–`64x64`, **Square** or **Round**, linked/unlinked **X** & **Y**, with live brush preview while dragging) to carve openings or trim sections cleanly—banks, riverwalks, and edges automatically re-wrap around the surviving bed.
 - **Safe Scenery Overwrite Prompt & Highlight:** When your drawn footprint (riverbed, banks, and **Edge**) overlaps existing ground trees, shrubs, flowers, rocks, or ground fences, Landscape Editor highlights only the conflicting tiles and prompts **Continue / Cancel** with exact counts—while leaving coasters, paths, large buildings, existing waterfalls, and elevated roofs intact.
 - **LIFO Undo & Clear:** **Undo** steps backward across both draw strokes/segments and erase actions in order; **Clear** resets the current selection after confirmation.
 
@@ -64,7 +64,7 @@
 | **Tropical Beach** | Smooth Sand banks & sandy beach halo | Up to 5 Palms/Trees + 5 Shrubs & Flowers + beach clusters |
 | **Riverwalk** | Vertical canal walls + ground-hugging boardwalks | Selectable Wall, Path, Fence (+ colors), Bins, Lights & Benches |
 
-- **Unified Styles Tab:** Switch between **Natural** and **Boardwalk** styles in one dedicated **Styles** tab to tune **Tree Density**, **Shrub Density**, ground/wall surfaces, and visual **1–5 Trees** / **1–5 Shrubs & Flowers** pickers (with palette colors and per-item **1–5** ratio weights). Use **Save As...** to create custom variations, **Reset Default** on built-ins, or **Delete** custom styles, with unsaved-draft protection across tab switches.
+- **Unified Styles Tab & Shareable Style Codes:** Switch between **Natural** and **Riverwalk** styles in one dedicated **Styles** tab to tune **Tree Density**, **Shrub Density**, ground/wall surfaces, and visual **1–5 Trees** / **1–5 Shrubs & Flowers** pickers (including stock RCT2 flower beds, palette colors, and per-item **1–5** ratio weights). Use **Save As...** to create custom variations, **Reset Default** on built-ins, **Delete** custom styles, or **Export / Import** compact `LE1:...` style codes with editable import naming and overwrite/rename protection.
 
 <table>
   <tr>
@@ -75,11 +75,11 @@
 
 ---
 
-### 3. Riverwalk Canals, Boardwalk Wizard & Path Furniture
+### 3. Riverwalk Canals, Riverwalk Wizard & Path Furniture
 
-- Configure **Canal Wall**, **Footpath**, and **Fence** (with primary/secondary/tertiary color swatches) from visual preview pickers, and rasterize clean right-angle corners even on wide beds.
-- After carving a Riverwalk canal, the interactive **Boardwalk Construction** popup highlights each side and canal end cap one at a time so you can **Build**, **Undo**, or **Build All** walkways along just the edges you want.
-- Automatically places spaced **Bins**, **Lights**, and **Benches** (configurable **Freq `1`–`10`**) along constructed boardwalks.
+- Configure **Canal Wall**, **Footpath**, and **Fence** (with primary/secondary/tertiary color swatches) from visual preview pickers, and rasterize clean right-angle corners even on wide beds or diagonal Fill Basin rims.
+- After carving a Riverwalk canal, the interactive **Riverwalk Construction** popup highlights each side and canal end cap one at a time so you can **Build**, **Undo**, or **Build All** walkways along just the edges you want.
+- Automatically places spaced **Bins**, **Lights**, and **Benches** (configurable **Freq `1`–`10`**) along constructed riverwalks.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/JeremyRadosh/Landscape-Editor/main/docs/media/style-riverwalk-canal.PNG" alt="Riverwalk canal built with Point-to-Point draw mode, brick boardwalks, fences, lamps, benches, and bins" width="720">
@@ -92,7 +92,7 @@
 
 ### 4. Stepped Waterfall Wizard & Terrain Safety
 
-- Automatically detects terrain drops and river/lake mouth joins, then opens the interactive **Waterfall Construction** popup (at the same screen location remembered across **Waterfall** and **Boardwalk** wizards).
+- Automatically detects terrain drops and river/lake mouth joins, then opens the interactive **Waterfall Construction** popup (at the same screen location remembered across **Waterfall** and **Riverwalk** wizards).
 - Customize drop count, **Waterfall churn**, **Naturalize** (`Off`, `Low`, `High`), and waterfall **color** individually or via main-window defaults—with instant 1-click **Undo** (and a fresh naturalization layout on every Undo + Build cycle).
 - Handles steep/diagonal hillsides, tight 1-row cliffs, narrower lower lake mouths, and sheer water-join cliffs cleanly while keeping upper water tucked inside surrounding banks, pruning detached islands, and highlighting overflow/spillover areas before modifying outside land.
 
@@ -107,8 +107,8 @@
 
 ### 5. Graded Terrain Sculpting & Elevation Zones
 
-- Paint custom land selections (`1x1`–`64x64`), raise or lower hills with independent **Peak Slope** / **Base Slope** (`10:1`–`1:1`), **Rounded Top** / **Flat Top**, and **Curve** progression (`Gentle`, `Balanced`, `Steep`), then refine with **Smooth**.
-- Enable **Zones & Styles** (click **Configure...** to set up to **4** elevation bands) and set a softened outer **Edge** band (`0`–`20` tiles) so natural terrain textures, cliff walls, and foliage blend smoothly into surrounding land when you click **Done**.
+- Paint custom land selections (`1x1`–`64x64`, **Square** or **Round**, linked/unlinked **X** & **Y**), raise or lower hills smoothly with independent **Peak Slope** / **Base Slope** (`10:1`–`1:1`), **Rounded Top** / **Flat Top**, and **Curve** progression (`Gentle`, `Balanced`, `Steep`), then refine with **Smooth**.
+- Enable **Zones & Styles** (click **Configure...** to set up to **4** elevation bands) and set a softened outer **Edge** band (`0`–`20` tiles) so natural terrain textures, cliff walls, and foliage blend smoothly into surrounding land when you click **Finish & Apply Scenery** (or **Done** when Zones & Styles is off). If you click **Clear** or leave the tab with unapplied scenery, a prompt lets you apply it first.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/JeremyRadosh/Landscape-Editor/main/docs/media/terrain-editor.PNG" alt="Landscape Editor Terrain tab showing sculpted hills with elevation-zoned textures and foliage" width="720">
@@ -134,7 +134,7 @@
 
 ### 7. Full Build Undo & Auto-Save Preferences
 
-- **Undo River** cleanly restores an entire built waterway—terrain heights, water, waterfalls, churn tracks, walls, footpaths, path additions, new trees/shrubs, and any pre-existing ground scenery removed during build—for up to **3** recent builds, with an interactive multi-river picker when more than one river is on the stack.
+- **Undo** cleanly restores an entire built river or filled basin—terrain heights, water, waterfalls, churn tracks, walls, footpaths, path additions, new trees/shrubs, and any pre-existing ground scenery removed during build—for up to **3** recent builds, with an interactive multi-build picker when more than one build is on the stack.
 - **Auto-save settings** preserves your River Dimensions, active Style, custom style catalog, Draw Mode, Highlight toggle, Waterfall defaults, and **Eraser Size** between OpenRCT2 sessions (including an informational heads-up if a style uses custom scenery/path objects missing from the current park).
 
 ---
@@ -150,7 +150,7 @@ Landscape Editor is in active **public beta**. If you run into a layout edge cas
 
 ## Repository, Development & Testing
 
-- **Branch versions:** `v0.9212` across `main`, `develop`, and `experimental` (`Landscape Editor Tester v0.002`, `POIP v0.021`).
+- **Branch versions:** `v0.9220` across `main`, `develop`, and `experimental` (`Landscape Editor Tester v0.002`, `POIP v0.021`).
 - **Historical rollback:** `backups/river-waterfall-builder-v0.867.js` is preserved unchanged.
 - **Standalone companion tools:**
   - [tools/poip/poip.js](https://github.com/JeremyRadosh/Landscape-Editor/blob/main/tools/poip/poip.js) — `POIP` park object & map inspector.
