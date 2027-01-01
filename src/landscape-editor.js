@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9215 (Shareable Style Codes: Export and Import Natural/Boardwalk styles with editable name & Overwrite/Rename/Cancel conflict dialog on Styles tab).
+// Landscape Editor — experimental v0.9216 (Fix waterfall overhang trimmer dropping cliff-face tiles that already border existing lower water when a runout row is present).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9215";
+var PLUGIN_VERSION = "0.9216";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -5239,23 +5239,40 @@ function waterfallClipStraightPlan(candidate,plan,preserveWidePools){
                 }
             }else if(oRow.type==='drop'||oRow.type==='approach'){
                 var downSet={};
-                if(oi+1<plan.rows.length){
-                    var nextRow=plan.rows[oi+1];
+                var nextRow=(oi+1<plan.rows.length)?plan.rows[oi+1]:null;
+                if(nextRow){
                     for(var nj=0;nj<nextRow.tiles.length;nj++)downSet[oCross(nextRow.tiles[nj])]=true;
-                }else{
+                }
+                if(!nextRow||(oRow.type==='drop'&&nextRow.type==='runout')){
                     var targetLowZ=oRow.type==='drop'?oRow.toZ:oRow.waterZ;
                     for(var lj=0;lj<oRow.tiles.length;lj++){
-                        var lc=oCross(oRow.tiles[lj]);
-                        for(var sd=0;sd<=oLowerScan;sd++){
-                            var scanLong=oLowerLong+oSign*sd;
-                            var lx=oAxis==='x'?scanLong:lc,ly=oAxis==='x'?lc:scanLong;
-                            if(!isInsideMap(lx,ly))break;
-                            var lsf=getSurface(lx,ly);
-                            if(lsf&&lsf.waterHeight>0&&(targetLowZ===undefined||lsf.waterHeight===targetLowZ)){
+                        var lpt=oRow.tiles[lj],lc=oCross(lpt);
+                        if(downSet[lc])continue;
+                        var ptSfDirect=getSurface(lpt.x,lpt.y);
+                        if(ptSfDirect&&ptSfDirect.waterHeight>0&&(targetLowZ===undefined||ptSfDirect.waterHeight===targetLowZ)){
+                            downSet[lc]=true;
+                            continue;
+                        }
+                        var stepX=oAxis==='x'?(lpt.x+oSign):lpt.x,stepY=oAxis==='x'?lpt.y:(lpt.y+oSign);
+                        if(isInsideMap(stepX,stepY)){
+                            var stepSf=getSurface(stepX,stepY);
+                            if(stepSf&&stepSf.waterHeight>0&&(targetLowZ===undefined||stepSf.waterHeight===targetLowZ)){
                                 downSet[lc]=true;
-                                break;
+                                continue;
                             }
-                            if(lc<oLowerLeft||lc>oLowerRight||!allowed[lx+','+ly])break;
+                        }
+                        if(!nextRow){
+                            for(var sd=0;sd<=oLowerScan;sd++){
+                                var scanLong=oLowerLong+oSign*sd;
+                                var lx=oAxis==='x'?scanLong:lc,ly=oAxis==='x'?lc:scanLong;
+                                if(!isInsideMap(lx,ly))break;
+                                var lsf=getSurface(lx,ly);
+                                if(lsf&&lsf.waterHeight>0&&(targetLowZ===undefined||lsf.waterHeight===targetLowZ)){
+                                    downSet[lc]=true;
+                                    break;
+                                }
+                                if(lc<oLowerLeft||lc>oLowerRight||!allowed[lx+','+ly])break;
+                            }
                         }
                     }
                 }
@@ -8446,6 +8463,9 @@ function waterfallWizardPlan(){
     if(p.valid&&!p.directWet&&!p.routed&&effNat!=='off'){
         p=waterfallApplyNaturalizeV09136(c,p,setting);
     }
+    if(p.valid&&!p.directWet&&!p.routed){
+        p=waterfallUpgradeUnwalledUpperContactsV09216(c,p);
+    }
     if(p.valid){
         if(p.directWet)waterfallValidateWetEdgeFaces(c,p);
         else if(p.topology)waterfallValidateTopologyFaces(c,p);
@@ -8453,6 +8473,120 @@ function waterfallWizardPlan(){
         else waterfallValidateSourceFedFaces(c,p);
     }
     c.stepPlan=p;return p;
+}
+function waterfallUpgradeUnwalledUpperContactsV09216(candidate,plan){
+    if(!plan||!plan.valid||plan.directWet||plan.routed||!plan.rows||!plan.rows.length||!plan.stages||!plan.stages.length)return plan;
+    var steps=Math.max(1,plan.steps||1);
+    var stageWaterZ=new Array(steps+1);
+    var dropStages=plan.stages.filter(function(st){return st.type==='drop';});
+    if(dropStages.length!==steps)return plan;
+    stageWaterZ[0]=dropStages[0].fromZ;
+    for(var s=1;s<=steps;s++)stageWaterZ[s]=dropStages[s-1].toZ;
+
+    var zone={},tileSet={},tileKeys=[],origDropKeys={};
+    for(var ri=0;ri<plan.rows.length;ri++){
+        var row=plan.rows[ri];
+        var stIdx=row.type==='approach'?0:row.type==='runout'?steps:Math.min(steps,Math.max(1,(row.stageIndex||0)+1));
+        for(var ti=0;ti<row.tiles.length;ti++){
+            var pt=row.tiles[ti],k=pt.x+','+pt.y;
+            if(zone[k]===undefined){
+                zone[k]=stIdx;
+                tileSet[k]={x:pt.x,y:pt.y};
+                tileKeys.push(k);
+            }
+            if(row.type==='drop')origDropKeys[k]=true;
+        }
+    }
+    if(!tileKeys.length)return plan;
+
+    var dirs=[[-1,0],[0,1],[1,0],[0,-1]];
+    var edges=[0,1,2,3];
+    var byStage=new Array(steps+1),byStageFaces=new Array(steps+1),byStageRest=new Array(steps+1);
+    for(s=0;s<=steps;s++){byStage[s]=[];byStageFaces[s]=[];byStageRest[s]=[];}
+    for(var i=0;i<tileKeys.length;i++){
+        var rec=tileSet[tileKeys[i]];
+        byStage[zone[tileKeys[i]]].push({x:rec.x,y:rec.y});
+    }
+
+    var totalEdges=0,extraContacts=0;
+    for(s=1;s<=steps;s++){
+        for(var j=0;j<byStage[s].length;j++){
+            var cell=byStage[s][j],ck=cell.x+','+cell.y,hit=[];
+            for(var d=0;d<4;d++){
+                var nx=cell.x+dirs[d][0],ny=cell.y+dirs[d][1],nk=nx+','+ny;
+                if(zone[nk]!==undefined){
+                    var srcStage=zone[nk];
+                    if(srcStage===s-1)hit.push(edges[d]);
+                    else if(srcStage<s-1)return plan;
+                }else if(s===1){
+                    var sf=getSurface(nx,ny);
+                    if(sf&&sf.waterHeight===stageWaterZ[0])hit.push(edges[d]);
+                }
+            }
+            if(hit.length){
+                byStageFaces[s].push({x:cell.x,y:cell.y,edges:hit,edge:hit[0]});
+                totalEdges+=hit.length;
+                if(!origDropKeys[ck]||hit.length>1)extraContacts++;
+            }else{
+                byStageRest[s].push({x:cell.x,y:cell.y});
+            }
+        }
+        if(!byStageFaces[s].length)return plan;
+        if(s<steps&&!byStageRest[s].length)return plan;
+    }
+    if(!extraContacts)return plan;
+
+    var rows=[],stages=[],dropTiles=[],poolTiles=[],approachTiles=[],allTiles=[];
+    if(byStage[0].length){
+        rows.push({index:0,type:'approach',stageIndex:0,tiles:byStage[0],waterZ:stageWaterZ[0]});
+        for(j=0;j<byStage[0].length;j++){approachTiles.push(byStage[0][j]);allTiles.push(byStage[0][j]);}
+    }
+    for(s=1;s<=steps;s++){
+        var fromZ=stageWaterZ[s-1],toZ=stageWaterZ[s];
+        var face=byStageFaces[s],rest=byStageRest[s];
+        rows.push({index:s,type:'drop',stageIndex:s-1,tiles:face,fromZ:fromZ,toZ:toZ});
+        stages.push({type:'drop',index:s,tiles:face,width:face.length,fromZ:fromZ,toZ:toZ,heightLevels:(fromZ-toZ)/TERRAIN_BASE_STEP_Z});
+        for(j=0;j<face.length;j++){dropTiles.push(face[j]);allTiles.push(face[j]);}
+        if(rest.length){
+            var kind=s===steps?'runout':'pool';
+            rows.push({index:s,type:kind,stageIndex:s-1,tiles:rest,waterZ:toZ});
+            if(kind==='pool'){
+                for(j=0;j<rest.length;j++)poolTiles.push(rest[j]);
+                stages.push({type:'pool',index:s,tiles:rest,rows:1,waterZ:toZ});
+            }else{
+                for(j=0;j<rest.length;j++)approachTiles.push(rest[j]);
+            }
+            for(j=0;j<rest.length;j++)allTiles.push(rest[j]);
+        }
+    }
+    var waterOffset=plan.shoreAnchored?0:(waterLevel-riverDepth)*16;
+    var topologyWater=[];
+    for(s=0;s<=steps;s++)topologyWater.push(stageWaterZ[s]-waterOffset);
+
+    var upgraded={
+        routed:true,
+        topology:true,
+        shoreAnchored:!!plan.shoreAnchored,
+        requireLowerLakeFace:plan.requireLowerLakeFace,
+        steps:steps,
+        maxSteps:plan.maxSteps,
+        dropTiles:dropTiles,
+        poolTiles:poolTiles,
+        approachTiles:approachTiles,
+        allTiles:allTiles,
+        rows:rows,
+        stages:stages,
+        heightLevels:plan.heightLevels,
+        span:plan.span,
+        overlapWidth:plan.overlapWidth,
+        topologyZone:zone,
+        topologyWater:topologyWater,
+        topologyEdges:totalEdges,
+        valid:true,
+        warnings:(plan.warnings||[]).slice()
+    };
+    upgraded.warnings.push('STEPPED-LIP REPAIR v0.9216: upgraded straight plan to multi-edge topology ('+totalEdges+' falling edges across '+dropTiles.length+' face tiles) to cover stepped upper-water cliff.');
+    return upgraded;
 }
 function waterfallValidateSourceFedFaces(candidate,plan){
     var axis=candidate.geometry.axis;
