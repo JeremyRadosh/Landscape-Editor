@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9217 (Performance: optimize Terrain Change Elevation drag — lazy wall cache, per-drag invariant cache, numeric grid keys, O(1) slope lookup, status-only onMove update).
+// Landscape Editor — experimental v0.9218 (Terrain: prompt to apply unapplied zone scenery before Clear or leaving Terrain tab).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9217";
+var PLUGIN_VERSION = "0.9218";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -27,7 +27,8 @@ var SECONDARY_POPUP_CLASSES_V09169 = [
     "rwb-visual-object-picker",
     "rwb_boardwalk",
     "rwb-alert-dialog",
-    "rwb-style-import"
+    "rwb-style-import",
+    "rwb-tf-unapplied-scenery"
 ];
 var riverClosingPopupSetV09169 = {};
 var riverVisualPickerRefreshClosingV09169 = false;
@@ -18509,6 +18510,8 @@ function handleMainWindowTabChange(win) {
     if (prevTab === "styles" && nextTab !== "styles" && typeof stylesTabLeaveTabV09191 === "function") {
         stylesTabLeaveTabV09191(true);
     }
+    var shouldPromptTfScenery = (prevTab === "terraform" && nextTab !== "terraform" &&
+        typeof tfHasUnappliedSculptSceneryV09218 === "function" && tfHasUnappliedSculptSceneryV09218());
     activeTab = nextTab;
     cancelDrawingTool();
     if (activeTab === "styles" && typeof stylesTabEnterTabV09191 === "function") {
@@ -18530,6 +18533,9 @@ function handleMainWindowTabChange(win) {
         targetWin.height = getMainWindowTabHeightV09175(activeTab);
     }
     refreshWindow();
+    if (shouldPromptTfScenery && typeof tfOpenUnappliedSceneryPromptV09218 === "function") {
+        tfOpenUnappliedSceneryPromptV09218("leave");
+    }
 }
 
 function switchTab(tab) {
@@ -25621,7 +25627,32 @@ function tfUndoSelectionV09175() {
     refreshWindow();
 }
 
-function tfClearSelectionV09175() {
+var TF_UNAPPLIED_SCENERY_WINDOW_CLASS_V09218 = "rwb-tf-unapplied-scenery";
+
+function tfHasUnappliedSculptSceneryV09218() {
+    if (!tfZonesMasterEnabledV09189 || !tfSelectedTileListV09175.length) return false;
+    if (tfWorkingBusyV09175 || tfSceneryConfirmBusyV09175) return false;
+    var hasSculpt = false;
+    for (var i = 0; i < tfUndoStackV09175.length; i++) {
+        var rec = tfUndoStackV09175[i];
+        if (!rec || rec.sessionId !== tfSculptSessionIdV09193) continue;
+        if (rec.placedSceneryV09187 && rec.placedSceneryV09187.length > 0) return false;
+        if (rec.surfaces && rec.surfaces.length > 0) hasSculpt = true;
+    }
+    return hasSculpt;
+}
+
+function tfCloseUnappliedSceneryPromptV09218() {
+    var w = (typeof ui !== "undefined" && ui && typeof ui.getWindow === "function")
+        ? ui.getWindow(TF_UNAPPLIED_SCENERY_WINDOW_CLASS_V09218) : null;
+    if (w) {
+        if (typeof riverClosingPopupSetV09169 !== "undefined") riverClosingPopupSetV09169[TF_UNAPPLIED_SCENERY_WINDOW_CLASS_V09218] = true;
+        try { w.close(); } catch (_e) {}
+        if (typeof riverClosingPopupSetV09169 !== "undefined") delete riverClosingPopupSetV09169[TF_UNAPPLIED_SCENERY_WINDOW_CLASS_V09218];
+    }
+}
+
+function tfClearSelectionNowV09218() {
     cancelDrawingTool();
     tfLiveSculptUndoRefV09185 = null;
     tfSculptSessionIdV09193++;
@@ -25632,6 +25663,92 @@ function tfClearSelectionV09175() {
     tfStatusTextV09175 = "Land selection cleared.";
     tfApplyTileSelectionV09175();
     refreshWindow();
+}
+
+function tfOpenUnappliedSceneryPromptV09218(trigger) {
+    if (typeof ui === "undefined" || !ui || typeof ui.openWindow !== "function") {
+        if (trigger === "clear") tfClearSelectionNowV09218();
+        return;
+    }
+    tfCloseUnappliedSceneryPromptV09218();
+    var isClear = trigger === "clear";
+    var closeSelf = function () {
+        if (typeof riverClosingPopupSetV09169 !== "undefined") riverClosingPopupSetV09169[TF_UNAPPLIED_SCENERY_WINDOW_CLASS_V09218] = true;
+        var w = typeof ui.getWindow === "function" ? ui.getWindow(TF_UNAPPLIED_SCENERY_WINDOW_CLASS_V09218) : null;
+        if (w) {
+            if (typeof riverWorkflowRememberV09006 === "function") riverWorkflowRememberV09006(w);
+            w.close();
+        }
+        if (typeof riverOnPopupClosedV09169 === "function") riverOnPopupClosedV09169(TF_UNAPPLIED_SCENERY_WINDOW_CLASS_V09218);
+    };
+    var widgets = [
+        { type: "label", x: 14, y: 24, width: 362, height: 16, text: "You sculpted terrain with Zones & Styles enabled," },
+        { type: "label", x: 14, y: 42, width: 362, height: 16, text: "but haven't applied scenery yet. Apply scenery now?" }
+    ];
+    if (isClear) {
+        widgets.push({
+            type: "button", name: "tfUnappliedApplyBtn", x: 16, y: 78, width: 114, height: 24,
+            text: "Apply & Clear",
+            onClick: function () {
+                closeSelf();
+                tfDoneSculptV09177();
+            }
+        });
+        widgets.push({
+            type: "button", name: "tfUnappliedSkipBtn", x: 138, y: 78, width: 114, height: 24,
+            text: "Clear Only",
+            onClick: function () {
+                closeSelf();
+                tfClearSelectionNowV09218();
+            }
+        });
+        widgets.push({
+            type: "button", name: "tfUnappliedCancelBtn", x: 260, y: 78, width: 114, height: 24,
+            text: "Cancel",
+            onClick: function () {
+                closeSelf();
+            }
+        });
+    } else {
+        widgets.push({
+            type: "button", name: "tfUnappliedApplyBtn", x: 74, y: 78, width: 116, height: 24,
+            text: "Apply Scenery",
+            onClick: function () {
+                closeSelf();
+                tfDoneSculptV09177();
+            }
+        });
+        widgets.push({
+            type: "button", name: "tfUnappliedSkipBtn", x: 200, y: 78, width: 116, height: 24,
+            text: "Skip",
+            onClick: function () {
+                closeSelf();
+            }
+        });
+    }
+    var desc = {
+        classification: TF_UNAPPLIED_SCENERY_WINDOW_CLASS_V09218,
+        title: "Apply Terrain Scenery?",
+        width: 390,
+        height: 116,
+        colours: [9, 9, 9],
+        widgets: widgets,
+        onClose: function () {
+            if (typeof riverOnPopupClosedV09169 === "function") riverOnPopupClosedV09169(TF_UNAPPLIED_SCENERY_WINDOW_CLASS_V09218);
+        }
+    };
+    if (typeof riverWorkflowPlaceV09006 === "function") desc = riverWorkflowPlaceV09006(desc);
+    ui.openWindow(desc);
+    if (typeof riverOnPopupOpenedV09169 === "function") riverOnPopupOpenedV09169(false, TF_UNAPPLIED_SCENERY_WINDOW_CLASS_V09218);
+}
+
+function tfClearSelectionV09175() {
+    if (tfHasUnappliedSculptSceneryV09218()) {
+        cancelDrawingTool();
+        tfOpenUnappliedSceneryPromptV09218("clear");
+        return;
+    }
+    tfClearSelectionNowV09218();
 }
 
 /** Lazy pre-drag snapshot of a tile's original terrain + obstacle classification. */
@@ -29917,6 +30034,7 @@ function openMainWindow() {
         ],
         onTabChange: function () {
             if (typeof tfCloseZonesWindowV09187 === "function") tfCloseZonesWindowV09187();
+            if (typeof tfCloseUnappliedSceneryPromptV09218 === "function") tfCloseUnappliedSceneryPromptV09218();
             if (riverStyleEditorOpenV09163) riverCloseStyleEditorV09163(false);
             if (typeof stylesTabCloseUnsavedPromptV09197 === "function") stylesTabCloseUnsavedPromptV09197();
             riverCancelSceneryOverwriteV09166(true);
@@ -29929,6 +30047,7 @@ function openMainWindow() {
         },
         onClose: function () {
             if (typeof tfCloseZonesWindowV09187 === "function") tfCloseZonesWindowV09187();
+            if (typeof tfCloseUnappliedSceneryPromptV09218 === "function") tfCloseUnappliedSceneryPromptV09218();
             if (riverStyleEditorOpenV09163) riverCloseStyleEditorV09163(false);
             if (typeof stylesTabLeaveTabV09191 === "function") stylesTabLeaveTabV09191(false);
             riverCancelSceneryOverwriteV09166(true);
