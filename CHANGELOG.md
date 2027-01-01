@@ -4,6 +4,25 @@ Only verified development and release milestones are listed. A version being pre
 
 ## main branch
 
+### v0.9220 — January 1, 2027 (Beta Release on `main`)
+- Beta release promoted to `main` covering `v0.9213` through `v0.9220`, explicitly approved by the project owner after in-game OpenRCT2 testing (`Plugin API v127`).
+- Updated [README.md](README.md) for `v0.9220`.
+- **Fill Basin Mode, Water Features UI Reorganization & Unified Riverwalk Naming (`v0.9220`, PR #215 / #216):**
+  - Reorganized **Water Features** so **Selection** (with `Draw Mode`: **Freehand Drag**, **Point-to-Point**, **Fill Basin**) sits at the top, followed by **Dimensions**, **Bank & Style**, **Waterfall Settings**, and bottom **Fill Basin** / **Build River** + **Undo**.
+  - Added **Fill Basin** mode: click inside any enclosed valley/canyon (including partway up a sloped bank, with automatic deepest-floor backfill) to detect the exact spill point, adjust **Water Level** live, review a 3-way scenery conflict prompt (**Remove & Fill** / **Keep & Fill** / **Cancel**), apply **Natural** shoreline styling or **Riverwalk** 8-neighbor corner-connected walls/paths/fences/furniture, and revert cleanly with **Undo Basin**.
+  - Standardized all user-facing `"Boardwalk"` UI labels, tooltips, and the **Riverwalk Construction** wizard to **`"Riverwalk"`** while preserving saved style and `LE1:...` code compatibility.
+- **Terrain UX & Performance (`v0.9217`–`v0.9219`, PR #209–#214):**
+  - Optimized **Terrain** **Change Elevation** drag performance (~40–48% faster planning, 99.99% fewer `objectManager` queries via per-drag caching and dense typed buffers, status-label-only drag updates).
+  - Added a dedicated full-width **`Finish & Apply Scenery`** / **`Done`** button row on the **Terrain** tab plus a Teal prompt when clicking **Clear** or leaving the tab with unapplied zone scenery.
+- **Shareable Style Codes & Stock Flower Beds (`v0.9215`, PR #205 / #206):**
+  - Added **Export / Import** (`LE1:...`) style codes on the **Styles** tab with editable 25-character import naming and Overwrite/Rename/Cancel collision handling.
+  - Restored stock RCT2 **Gardens** flower beds (`tg1`–`tg21`) in **Shrubs & Flowers** even when the `scggardn` scenery group is not loaded.
+- **Linked X/Y Brushes, Round Shapes, 64×64 Eraser & River Performance (`v0.9213`–`v0.9214`, `v0.9216`, PR #201–#208):**
+  - Added linked/unlinked **X** & **Y** sizes (preserving unequal aspect ratios when re-linked), **Square** / **Round** brush shapes across **Terrain**, **Scenery**, and **Water Features** **Erase** (expanded to `64×64` with live drag preview).
+  - Improved river build speed (memoized rasterization, Forest surface cache, tighter undo snapshots) and fixed stepped upper-river waterfall bare cliffs (`TC25`) and partial-runout overhang trimming (`v0.9216`).
+- **Verification:**
+  - Owner-verified in-game in OpenRCT2 (`Plugin API v127`); all `55` offline regression harnesses, ESLint static analysis (`0` new errors), historical park lab replays, `TC04` baseline verification, `main-release-docs` guard, and dynamic `v0.9220` version check pass cleanly.
+
 ### v0.9212 — December 31, 2026 (Beta Release on `main`)
 - Beta release promoted to `main` covering `v0.9200` through `v0.9212`, explicitly approved by the project owner after in-game OpenRCT2 testing (`Plugin API v127`).
 - Updated [README.md](README.md) and refreshed OpenRCT2 screenshots (`docs/media/*.PNG`, including new `terrain-editor.PNG` and `scenery-editor.PNG`, updated `hero-waterway.PNG`, `waterfall-wizard.PNG`, `style-riverwalk-canal.PNG`, `style-rocky-shore.PNG`, and `style-tropical-beach.PNG`, and retired `draw-preview.PNG`; closes `#171`).
