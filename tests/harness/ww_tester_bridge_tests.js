@@ -153,7 +153,7 @@ function bootPlugin(src, env, sandboxExtras) {
     const riverWin = env.ui.getWindow('river-waterfall-builder');
     assert(riverWin, 'Water Wizard main window should open');
     assert.equal(riverWin.width, 340, 'Main window width should be compact 340px');
-    assert.equal(riverWin.height, 468, 'River tab height should be 468px with header + Bank + Edge + Style layout');
+    assert.equal(riverWin.height, 490, 'River tab height should be 490px with header + Bank + Edge + Style + Eraser layout');
     assert.equal(riverWin.title, 'Landscape Editor - Water Features');
     assert.equal(riverWin.findWidget('riverTabTitleLabel').text, 'Water Features');
     assert.equal(riverWin.findWidget('statusLabel'), null, 'Main window must not render cramped statusLabel widget');
