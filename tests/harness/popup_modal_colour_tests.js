@@ -186,14 +186,14 @@ function createHarness(opts) {
         const snippet = source.slice(Math.max(0, m.index - 220), m.index + 80);
         matches.push({ line, colour: m[1], snippet });
     }
-    assert.equal(matches.length, 24, `Expected exactly 24 colours: properties across all windows, found ${matches.length}`);
+    assert.equal(matches.length, 25, `Expected exactly 25 colours: properties across all windows, found ${matches.length}`);
 
     const mainMatches = matches.filter(x => x.colour === '[7, 7, 7]');
     assert.equal(mainMatches.length, 1, 'Only the main Landscape Editor window should use Light Blue [7, 7, 7]');
     assert(mainMatches[0].snippet.includes('classification: WINDOW_CLASS'), 'Only WINDOW_CLASS may keep [7, 7, 7]');
 
     const tealMatches = matches.filter(x => x.colour === '[9,9,9]' || x.colour === '[9, 9, 9]' || x.colour === '[9,9]');
-    assert.equal(tealMatches.length, 22, 'All 22 standard secondary ui.openWindow sites must use Teal [9,9,9] / [9,9]');
+    assert.equal(tealMatches.length, 23, 'All 23 standard secondary ui.openWindow sites must use Teal [9,9,9] / [9,9]');
 
     const alertMatches = matches.filter(x => x.colour === '[26, 26, 26]');
     assert.equal(alertMatches.length, 1, 'Red pseudo-modal alert dialog must use Bordeaux Red [26, 26, 26]');

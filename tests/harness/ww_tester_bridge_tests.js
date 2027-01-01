@@ -162,10 +162,12 @@ function bootPlugin(src, env, sandboxExtras) {
         assert.equal(riverWin.widgets.filter(w => w.text === removed).length, 0,
             'End-user UI must not contain: ' + removed);
     }
-    for (const kept of ['Select Path', 'Erase', 'Undo', 'Clear', 'Build River', 'Undo River', 'Auto-save settings', 'Save Now']) {
+    for (const kept of ['Select Path', 'Erase', 'Clear', 'Build River', 'Auto-save settings', 'Save Now']) {
         assert.equal(riverWin.widgets.filter(w => w.text === kept).length, 1,
             'End-user UI must retain: ' + kept);
     }
+    assert.equal(riverWin.widgets.filter(w => w.text === 'Undo').length, 2,
+        'End-user UI must retain both Selection Undo and Build Undo');
     for (const w of riverWin.widgets) {
         assert(w.y >= 43 && w.y + (w.height || 0) <= riverWin.height,
             'Widget must fit inside River tab panel: ' + (w.text || w.name || w.type));
