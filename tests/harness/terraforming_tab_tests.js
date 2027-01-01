@@ -1603,4 +1603,57 @@ function createHarness(opts) {
     assert.equal(h.win.findWidget('spBrushShapeDropdown').selectedIndex, 0, 'Scenery brush stays Square independently');
 }
 
-console.log('PASS: Terraforming tab (v0.9213) Smooth/Done scope, overlapped mound flattening, divots, zone controls, softened Edge, linked X/Y brush, and Round shape verified');
+// 21. Unapplied Terrain Scenery prompt on Clear and Tab Leave (v0.9218)
+{
+    const h = createHarness({ mapSize: { x: 40, y: 40 } });
+    h.win.tabIndex = 1;
+    h.win.findWidget('tfSelectLandButton').onClick();
+    const sel = h.getTool();
+    sel.onDown({ isDown: true, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    sel.onUp({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    assert(h.ctx.tfSelectedTileListV09175.length > 0, 'Land selected');
+
+    // Before sculpting, Clear does NOT prompt
+    h.win.findWidget('tfClearLandButton').onClick();
+    assert.equal(h.windows.get('rwb-tf-unapplied-scenery'), undefined, 'Clear without sculpting must not prompt');
+    assert.equal(h.ctx.tfSelectedTileListV09175.length, 0, 'Selection cleared directly when unsculpted');
+
+    // Re-select and sculpt +4 levels with Zones & Styles enabled
+    h.win.findWidget('tfSelectLandButton').onClick();
+    const sel2 = h.getTool();
+    sel2.onDown({ isDown: true, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    sel2.onUp({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    h.win.findWidget('tfChangeElevationButton').onClick();
+    const elv = h.getTool();
+    elv.onDown({ isDown: true, screenCoords: { x: 100, y: 200 } });
+    elv.onMove({ isDown: true, screenCoords: { x: 100, y: 200 - 4 * 12 } });
+    elv.onUp({ isDown: false, screenCoords: { x: 100, y: 200 - 4 * 12 } });
+    assert.equal(h.ctx.tfHasUnappliedSculptSceneryV09218(), true, 'Sculpted terrain with Zones ON flags unapplied scenery');
+
+    // Clicking Clear opens Teal modal with Apply & Clear / Clear Only / Cancel
+    h.win.findWidget('tfClearLandButton').onClick();
+    let pWin = h.windows.get('rwb-tf-unapplied-scenery');
+    assert(pWin, 'Clear after sculpting opens Apply Terrain Scenery prompt');
+    assert.deepEqual(Array.from(pWin.colours), [9, 9, 9], 'Unapplied scenery prompt uses Teal [9, 9, 9]');
+    pWin.findWidget('tfUnappliedCancelBtn').onClick();
+    assert.equal(h.windows.get('rwb-tf-unapplied-scenery'), undefined, 'Cancel closes prompt');
+    assert(h.ctx.tfSelectedTileListV09175.length > 0, 'Cancel preserves selection');
+
+    // Leaving Terrain tab opens Teal modal with Apply Scenery / Skip; Skip preserves selection
+    h.win.tabIndex = 0;
+    pWin = h.windows.get('rwb-tf-unapplied-scenery');
+    assert(pWin, 'Leaving Terrain tab after sculpting opens Apply Terrain Scenery prompt');
+    pWin.findWidget('tfUnappliedSkipBtn').onClick();
+    assert(h.ctx.tfSelectedTileListV09175.length > 0, 'Skip on tab leave preserves selection for later');
+
+    // Return to Terrain tab and click Clear -> Apply & Clear applies scenery and clears selection
+    h.win.tabIndex = 1;
+    h.win.findWidget('tfClearLandButton').onClick();
+    pWin = h.windows.get('rwb-tf-unapplied-scenery');
+    assert(pWin, 'Clear opens prompt again while scenery remains unapplied');
+    pWin.findWidget('tfUnappliedApplyBtn').onClick();
+    assert.equal(h.ctx.tfSelectedTileListV09175.length, 0, 'Apply & Clear finishes and clears selection');
+    assert.equal(h.ctx.tfHasUnappliedSculptSceneryV09218(), false, 'Unapplied flag clears after Apply & Clear');
+}
+
+console.log('PASS: Terraforming tab (v0.9218) Smooth/Done scope, overlapped mound flattening, divots, zone controls, softened Edge, linked X/Y brush, Round shape, and unapplied scenery prompt verified');
