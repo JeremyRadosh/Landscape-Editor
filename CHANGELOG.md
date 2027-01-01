@@ -4,6 +4,24 @@ Only verified development and release milestones are listed. A version being pre
 
 ## main branch
 
+### v0.9212 — December 31, 2026 (Beta Release on `main`)
+- Beta release promoted to `main` covering `v0.9200` through `v0.9212`, explicitly approved by the project owner after in-game OpenRCT2 testing (`Plugin API v127`).
+- Updated [README.md](README.md) and refreshed OpenRCT2 screenshots (`docs/media/*.PNG`, including new `terrain-editor.PNG` and `scenery-editor.PNG`, updated `hero-waterway.PNG`, `waterfall-wizard.PNG`, `style-riverwalk-canal.PNG`, `style-rocky-shore.PNG`, and `style-tropical-beach.PNG`, and retired `draw-preview.PNG`; closes `#171`).
+- **Terrain Tab Softened Edge Width (`v0.9200`, PR #172 / #173):**
+  - Added configurable **Edge** width (`0`–`20` tiles) on the **Terrain** tab to blend ground/wall textures and scenery softly outside sculpted land on **Done**, moved **Configure...** next to the **Zones & Styles** checkbox, and removed extra bottom padding on **Water Features**.
+- **Waterfall Naturalization, Multi-Drop & Bank-Containment Fixes (`v0.9201`–`v0.9204`, `v0.9206`, `v0.9210`, `v0.9212`):**
+  - Relaxed tight multi-drop and 1-row drop-off **Naturalize** (`Low` / `High` with multi-group juts and fresh random seed on every Undo + Build cycle), pruned detached drop islands (`TC21` / `TC22`), and allowed up to `innerRows` stepped drops while pruning exposed elevated flanks (`TC23`).
+  - Fixed Water-Join sheer-cliff bridging and lateral valley spillover containment (`TC23`), eliminated Waterfall **Pool width** and aligned waterfall settings order (**Waterfall churn**, then **Naturalize**) in both windows (`v0.9210`), and trimmed protruding upper-water "ears" plus added a general 1-drop bank-containment guard (`TC24`, `v0.9212`).
+- **UI Consistency, Styles Tab & Boardwalk Polish (`v0.9203`, `v0.9205`–`v0.9207`):**
+  - Cleaned up the **Styles** tab (**Shrubs & Flowers**, top Tree/Shrub densities, separate groupboxes, bottom **Delete** button, 25-char editable name), unified **Boardwalk Construction** and **Waterfall Construction** wizards (**Undo** / **Build** / **Build All**, no auto-advance, 1-click Waterfall Undo), and removed double-confirmation in the **Undo River** picker.
+  - Moved **Auto-straighten** to **Water Features** next to **Draw Mode** (active for **Boardwalk** + **Freehand Drag** only), fixed leftover fence removal on Boardwalk Undo, and enforced square right-angle corners on wide Riverwalk canals (`v0.9207`).
+- **Red Pseudo-Modal Alert Dialog & Stacked Precondition Checks (`v0.9211`, PR #194 / #195):**
+  - Replaced auto-dismissing `ui.showError` toasts everywhere with a **Bordeaux Red** pseudo-modal alert window (`rwb-alert-dialog`, `OK` required to dismiss) that stacks multiple failed prerequisites (e.g. **Game Is Paused** without *Build in Pause Mode*, **Landscape Changes Forbidden** without *Sandbox Mode*, **Single-Player Required**, and **Disable Clearance Checks Required** checked upfront on hilly **Build River** and Waterfall **Build** / **Build All**).
+- **Codebase Cleanup (`v0.9208`–`v0.9209`, PR #188–#191):**
+  - Removed dead legacy modal Style Editor and unused helpers, consolidated highlight-cache resets and Natural style helpers, and retired legacy test-pinned palm/density helpers (`0` unused top-level functions or globals remaining).
+- **Verification:**
+  - Owner-verified in-game in OpenRCT2 (`Plugin API v127`); all `55` offline regression harnesses, ESLint static analysis (`0` new errors), historical park lab replays, `TC04` baseline verification, `main-release-docs` guard, and dynamic `v0.9212` version check pass cleanly.
+
 ### v0.9199 — December 27, 2026 (Beta Release on `main`)
 - Major feature and rebrand release promoted to `main` for `v0.9199` (`PR #166` / `PR #167` / `PR #168` / `PR #169`), explicitly approved by the project owner after in-game OpenRCT2 testing (`Plugin API v127`).
 - Updated [README.md](README.md) for `v0.9199`.
