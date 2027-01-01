@@ -185,7 +185,7 @@ function createHarness(opts) {
     const h = createHarness({ sharedStore: legacyStore });
     h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
-    assert.equal(win.height, 488);
+    assert.equal(win.height, 468);
     assert.deepEqual(Array.from(win.findWidget('riverBankTypeDropdown').items), ['Natural', 'Boardwalk']);
     assert.equal(win.findWidget('riverBankTypeDropdown').selectedIndex, 0, 'Legacy rocky_shore maps to Natural bank');
     assert.deepEqual(Array.from(win.findWidget('landscapingTypeDropdown').items),
@@ -285,11 +285,11 @@ function createHarness(opts) {
     h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
 
-    // Open Styles tab, switch Type to Boardwalk (1), tweak Auto-straighten=Low, click Save As...
+    // Open Styles tab, switch Type to Boardwalk (1), click Save As...
     win.tabIndex = 3;
     win.findWidget('stylesTabCategoryDropdown').onChange(1); // Boardwalk -> Riverwalk
     assert.equal(win.height, 438, 'Styles tab height in Boardwalk mode is 438px');
-    win.findWidget('riverwalkStraightenDropdown').onChange(2); // Low
+    assert.equal(win.findWidget('riverwalkStraightenDropdown'), null, 'Auto-straighten moved out of Styles tab');
     win.findWidget('stylesTabSaveAsButton').onClick();
 
     const saveAsWin = h.ui.getWindow('rwb-style-save-as');
@@ -312,7 +312,7 @@ function createHarness(opts) {
     assert.equal(h.ui.getWindow('rwb-style-save-as'), null, 'Save As popup closes immediately');
     assert.deepEqual(Array.from(win.findWidget('stylesTabStyleDropdown').items), ['Alpha Canal', 'Riverwalk']);
     assert.equal(win.findWidget('stylesTabDeleteButton').isDisabled, false, 'Custom style enables trash Delete button');
-    assert.equal(h.ctx.riverFindStyleByIdV09163('riverwalk').straightenMode, 'strong', 'Built-in Riverwalk remains Strong');
+    assert.equal(h.ctx.riverFindStyleByIdV09163('riverwalk').name, 'Riverwalk', 'Built-in Riverwalk remains intact');
 
     // Turn Auto-save OFF on Water tab, tweak riverWidth (4 -> 5), create "Beta Canal" on Styles tab -> riverWidth 4 stays intact!
     win.tabIndex = 0;
@@ -459,17 +459,28 @@ function createHarness(opts) {
     win.findWidget('rockyTreeSlotButton_0').onClick();
     assert.equal(h.ui.getWindow('rwb-visual-object-picker').title, 'Cedar Woods Trees');
     win.findWidget('rockyShrubSlotButton_0').onClick();
-    assert.equal(h.ui.getWindow('rwb-visual-object-picker').title, 'Cedar Woods Shrubs & Rocks');
+    assert.equal(h.ui.getWindow('rwb-visual-object-picker').title, 'Cedar Woods Shrubs & Flowers');
     const forestMeta = h.ctx.getTreeStyleMetaV09141('forest');
     assert.equal(forestMeta.noTreesTitle, 'No Cedar Woods Scenery Selected');
     assert(forestMeta.noTreesStatus.includes('cedar woods'));
 
-    // Save As custom "Custom Woods" from Cedar Woods -> base/from labels & picker title reflect Cedar Woods / Custom Woods
+    // Save As custom "Custom Woods" from Cedar Woods -> custom Name box visible (max 25 chars), bottom Delete visible, picker title reflects Custom Woods
     win.findWidget('stylesTabSaveAsButton').onClick();
     const sa = h.ui.getWindow('rwb-style-save-as');
+    assert.equal(sa.findWidget('saveAsNameBox').maxLength, 25, 'Save As name box capped at 25 characters');
     sa.findWidget('saveAsNameBox').setText('Custom Woods');
     sa.findWidget('saveAsConfirmButton').onClick();
-    assert(win.findWidget('stylesTabBaseLabel').text.includes('Cedar Woods'));
+    assert.equal(win.findWidget('stylesTabBaseLabel'), null, 'Clutter Base/From label removed from Styles tab');
+    assert.equal(win.findWidget('stylesTabStyleLabel').text, 'Style:', 'Style dropdown is clearly labeled');
+    assert.equal(win.findWidget('stylesTabNameBox').isVisible, true, 'Name box visible on custom styles');
+    assert.equal(win.findWidget('stylesTabNameBox').maxLength, 25, 'Styles tab Name box capped at 25 characters');
+    assert.equal(win.findWidget('stylesTabDeleteButton').isVisible, true, 'Delete button visible on custom styles');
+    assert.equal(win.findWidget('stylesTabDeleteButton').text, 'Delete', 'Bottom Delete button uses plain text');
+    assert.equal(win.findWidget('stylesTabDeleteButton').y, win.findWidget('stylesTabDiscardButton').y, 'Delete sits in bottom action bar');
+    assert.equal(win.findWidget('rockyTreesCountLabel').type, 'groupbox', 'Trees placed in its own groupbox');
+    assert.equal(win.findWidget('rockyShrubsCountLabel').type, 'groupbox', 'Shrubs & Flowers placed in its own groupbox');
+    assert(win.findWidget('sceneryTreeDensityDropdown').y < win.findWidget('stylesTabSurfaceGroupBox').y, 'Tree Density sits at top above Terrain Surface');
+    assert(win.findWidget('sceneryShrubDensityDropdown').y < win.findWidget('stylesTabSurfaceGroupBox').y, 'Shrub Density sits at top above Terrain Surface');
     win.findWidget('rockyTreeSlotButton_0').onClick();
     assert.equal(h.ui.getWindow('rwb-visual-object-picker').title, 'Custom Woods Trees');
     h.ui.getWindow('rwb-visual-object-picker').close();

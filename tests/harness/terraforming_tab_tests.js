@@ -1406,4 +1406,124 @@ function createHarness(opts) {
     assert.deepEqual(h.corners(20, 18), [54, 54, 54, 54], 'Grass interior vertex matches flat 54 summit');
 }
 
-console.log('PASS: Terraforming tab (v0.9194) Smooth/Done scope, overlapped mound flattening, divots, and zone controls verified');
+// 20. Terrain Edge width (v0.9200): main-tab Edge spinner, softened outer ring painted + scenery on Done only, protected/water skipped, single Undo restores both
+{
+    const h = createHarness({ mapSize: { x: 40, y: 40 } });
+    h.win.tabIndex = 1;
+    const edgeSpn = h.win.findWidget('tfEdgeWidthSpinner');
+    const cfgBtn = h.win.findWidget('tfOpenZonesButton');
+    const masterChk = h.win.findWidget('tfZonesMasterCheckbox');
+    assert(edgeSpn, 'Terrain tab exposes tfEdgeWidthSpinner');
+    assert.equal(cfgBtn.text, 'Configure...', 'Zones configuration button renamed to Configure...');
+    assert(masterChk.x < cfgBtn.x && cfgBtn.x < edgeSpn.x, 'Row order is Zones & Styles checkbox -> Configure... -> Edge spinner');
+    assert.equal(edgeSpn.text, '0', 'Terrain Edge defaults to 0');
+    assert.equal(edgeSpn.isDisabled, false, 'Edge spinner enabled when Zones & Styles is On');
+
+    // Verify Water Features tab layout refresh keeps Save Now aligned at the bottom (no extra blank line)
+    h.win.tabIndex = 0;
+    h.ctx.refreshWindow();
+    const waterSaveBtn = h.win.findWidget('saveUserSettingsButton');
+    assert(waterSaveBtn, 'Water Features tab has Save Now button');
+    assert.equal(h.win.height - (waterSaveBtn.y + waterSaveBtn.height), 9,
+        'Water Features tab has tight 9px bottom margin below Save Now after refreshWindow');
+    h.win.tabIndex = 1;
+
+    // Disabling Zones & Styles disables Edge spinner
+    h.win.findWidget('tfZonesMasterCheckbox').onChange(false);
+    assert.equal(h.win.findWidget('tfEdgeWidthSpinner').isDisabled, true, 'Edge spinner disabled when Zones & Styles is Off');
+    h.win.findWidget('tfZonesMasterCheckbox').onChange(true);
+    assert.equal(h.win.findWidget('tfEdgeWidthSpinner').isDisabled, false, 'Edge spinner re-enabled when Zones & Styles is On');
+
+    // Increment Edge to 3 and verify auto-save payload
+    edgeSpn.onIncrement(); // 1
+    edgeSpn.onIncrement(); // 2
+    edgeSpn.onIncrement(); // 3
+    assert.equal(h.win.findWidget('tfEdgeWidthSpinner').text, '3', 'Edge spinner increments to 3');
+    assert.equal(h.ctx.buildUserSettingsPayload().tfEdgeWidth, 3, 'tfEdgeWidth persisted in settings payload');
+
+    // Configure Zone 4 (lowlands <= 9) to Rock ground (index 2) + Forest style so Edge painting is clearly observable
+    h.ctx.tfBandGroundIdsV09185[3] = 'rct2.terrain_surface.rock';
+    h.ctx.tfBandStyleIdsV09187[3] = 'forest';
+
+    // Place a water tile at (17, 20) (within 2 tiles of 3x3 selection at 19..21, 19..21) to verify water is skipped
+    h.surf(17, 20).waterHeight = 16;
+
+    // Select 3x3 at (20, 20) -> tiles 19..21, 19..21
+    h.win.findWidget('tfSelectLandButton').onClick();
+    const sel = h.getTool();
+    sel.onDown({ isDown: true, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    sel.onUp({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+
+    // Raise +1 level: outer edge ring (e.g. 2 tiles away from affected terrain) must NOT be painted live during drag
+    h.win.findWidget('tfChangeElevationButton').onClick();
+    const elev = h.getTool();
+    elev.onDown({ isDown: true, screenCoords: { x: 200, y: 300 } });
+    elev.onMove({ isDown: true, screenCoords: { x: 200, y: 290 } }); // +1 level
+    elev.onUp({ isDown: false, screenCoords: { x: 200, y: 290 } });
+
+    const coreSet = new Set();
+    for (const st of h.ctx.tfSelectedTileListV09175) coreSet.add(st.x + ',' + st.y);
+    for (const s of (h.ctx.tfLiveSculptUndoRefV09185 ? h.ctx.tfLiveSculptUndoRefV09185.surfaces : [])) {
+        coreSet.add(s.x + ',' + s.y);
+    }
+
+    // Verify no tile outside coreSet was painted before Done
+    for (let y = 12; y <= 28; y++) {
+        for (let x = 12; x <= 28; x++) {
+            if (coreSet.has(x + ',' + y)) continue;
+            assert.equal(h.surf(x, y).surfaceStyle, 0, 'Outer tile (' + x + ',' + y + ') must stay unpainted before Done');
+        }
+    }
+
+    // Click Done -> paints softened outer ring (<= 3 tiles from coreSet) + places scenery
+    h.win.findWidget('tfDoneButton').onClick();
+    assert.equal(h.surf(17, 20).surfaceStyle, 0, 'Water tile inside Edge ring must remain unpainted');
+
+    let paintedEdgeTiles = [];
+    let skippedAtDist3 = 0;
+    for (let y = 10; y <= 30; y++) {
+        for (let x = 10; x <= 30; x++) {
+            if (coreSet.has(x + ',' + y)) continue;
+            let minD = Infinity;
+            for (const ck of coreSet) {
+                const [cx, cy] = ck.split(',').map(Number);
+                const d = Math.hypot(x - cx, y - cy);
+                if (d < minD) minD = d;
+            }
+            const painted = h.surf(x, y).surfaceStyle !== 0;
+            if (minD > 3.001) {
+                assert.equal(painted, false, 'Tile (' + x + ',' + y + ') beyond Edge=3 must NOT be painted');
+            } else if (painted) {
+                paintedEdgeTiles.push({ x, y, minD });
+            } else if (minD >= 2.2 && minD <= 3.0 && h.surf(x, y).waterHeight === 0) {
+                skippedAtDist3++;
+            }
+        }
+    }
+    assert(paintedEdgeTiles.length > 0, 'Done with Edge=3 must paint softened outer edge tiles');
+    assert(skippedAtDist3 > 0, 'Softened outer border should feather out some outermost ring tiles rather than a hard box');
+
+    // Verify scenery also extended into the outer edge ring and stayed within Edge=3
+    let edgeSceneryCount = 0;
+    for (const act of h.placedActions) {
+        const tx = Math.floor(act.x / 32), ty = Math.floor(act.y / 32);
+        if (coreSet.has(tx + ',' + ty)) continue;
+        let minD = Infinity;
+        for (const ck of coreSet) {
+            const [cx, cy] = ck.split(',').map(Number);
+            const d = Math.hypot(tx - cx, ty - cy);
+            if (d < minD) minD = d;
+        }
+        assert(minD <= 3.001, 'Edge scenery at (' + tx + ',' + ty + ') must stay within Edge=3');
+        edgeSceneryCount++;
+    }
+    assert(edgeSceneryCount > 0, 'Done with Edge=3 should place scenery in the outer edge ring');
+
+    // Single Undo after Done must restore ALL painted edge tiles back to grass (0) and remove placed scenery
+    h.win.findWidget('tfUndoBuildButton').onClick();
+    for (const pt of paintedEdgeTiles) {
+        assert.equal(h.surf(pt.x, pt.y).surfaceStyle, 0, 'Undo after Done must restore edge tile (' + pt.x + ',' + pt.y + ') surfaceStyle');
+    }
+}
+
+console.log('PASS: Terraforming tab (v0.9200) Smooth/Done scope, overlapped mound flattening, divots, zone controls, and softened Edge verified');

@@ -109,7 +109,13 @@ function createHarness(opts) {
         tool: null,
         tileSelection: { range: null, tiles: [] },
         getWindow(cls) { return windows.get(cls) || null; },
-        openWindow(desc) { return createWindow(desc); },
+        openWindow(desc) {
+            if (desc && desc.classification === 'rwb-alert-dialog') {
+                const msg = (desc.widgets || []).filter(w => w.type === 'label').map(w => w.text).join('\n');
+                uiErrors.push({ title: desc.title, message: msg });
+            }
+            return createWindow(desc);
+        },
         registerMenuItem(name, fn) { menuItems[name] = fn; },
         activateTool(t) { ui.tool = t; },
         showError(t, m) { uiErrors.push({ title: t, message: m }); }
@@ -376,7 +382,7 @@ function confirmDialog(h, accept = true) {
     h.ctx.riverDepth = 3;
     h.ctx.waterLevel = 2;
     h.ctx.landscapingWidth = 2;
-    h.ctx.setLandscapingDensity('high');
+    h.ctx.setSceneryGroupDensityV09152('forest', 'trees', 'high');
     h.ctx.setLandscapingOption('lushVegetation', true);
     h.ctx.selectedForestTrees = [{ id: 'rct2.scenery_small.tcf', primaryColour: 13, secondaryColour: 24, tertiaryColour: 16 }];
 
@@ -491,7 +497,7 @@ function confirmDialog(h, accept = true) {
     // Add all boardwalk sections (paths + canal fences + furniture)
     const bwWin = h.ui.getWindow('rwb_boardwalk');
     assert(bwWin, 'Boardwalk Wizard must open after Waterfall Done');
-    bwWin.widgets.find(w => w.text === 'Add All').onClick();
+    bwWin.widgets.find(w => w.text === 'Build All').onClick();
     h.flush();
     h.ui.getWindow('rwb_boardwalk').widgets.find(w => w.text === 'Done').onClick();
     h.flush();
@@ -560,9 +566,9 @@ function confirmDialog(h, accept = true) {
     assert(wfWin);
     wfWin.findWidget('waterfallBuildAction').onClick();
     h.flush();
-    // Per-waterfall Undo (with confirm prompt) first, then Rebuild, then Undo River while popup is still open!
+    // Per-waterfall Undo (instant, no confirm prompt) first, then Rebuild, then Undo River (still confirmed) while popup is still open!
     h.ui.getWindow('rwb-waterfall-layout-preview').findWidget('waterfallUndoAction').onClick();
-    confirmDialog(h, true);
+    assert.equal(h.ui.getWindow('rwb-confirm-dialog'), null, 'Per-waterfall Undo runs immediately without confirmation dialog');
     h.flush();
     h.ui.getWindow('rwb-waterfall-layout-preview').findWidget('waterfallBuildAction').onClick();
     h.flush();
@@ -596,6 +602,9 @@ function confirmDialog(h, accept = true) {
     h.ctx.riverBuildWithFeedback();
     h.flush();
     assert.equal(h.uiErrors.length, 1);
+    const alertWin = h.ui.getWindow('rwb-alert-dialog');
+    assert(alertWin, 'Too-short path must open red pseudo-modal alert dialog');
+    alertWin.findWidget('alertOkButton').onClick();
     assert.equal(mainWin.findWidget('undoRiverButton').isDisabled, true);
 
     // 4 valid builds on non-overlapping Y rows -> stack caps at 3 and reverts in LIFO order
@@ -620,7 +629,7 @@ function confirmDialog(h, accept = true) {
         const picker = h.ui.getWindow('rwb-river-undo-picker');
         assert(picker, `Undo River picker must remain open for build ${3 - u} remaining`);
         picker.findWidget('riverUndoPickerUndoAction').onClick();
-        confirmDialog(h, true);
+        assert.equal(h.ui.getWindow('rwb-confirm-dialog'), null, 'Undo River picker executes directly without second confirmation dialog');
         h.flush();
     }
     assert.equal(h.ui.getWindow('rwb-river-undo-picker'), null, 'Undo River picker closes after last river is undone');
@@ -684,7 +693,6 @@ function confirmDialog(h, accept = true) {
 
     // Undo River #1 out of order -> River #1 reverted completely, River #2 100% preserved!
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
 
     for (let x = 6; x <= 26; x++) {
@@ -705,7 +713,6 @@ function confirmDialog(h, accept = true) {
     assert(h.ui.tileSelection.tiles.some(t => t.y === 28 * 32) && !h.ui.tileSelection.tiles.some(t => t.y === 10 * 32),
         'Remaining River #2 highlight must NOT include undone River #1');
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
 
     assert.equal(h.ui.getWindow('rwb-river-undo-picker'), null, 'Picker closes when all rivers are undone');
@@ -734,7 +741,6 @@ function confirmDialog(h, accept = true) {
     picker = h.ui.getWindow('rwb-river-undo-picker');
     assert.equal(picker.title, 'Undo River (2 of 3)');
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
 
     // Navigate to River #1 and undo it second
@@ -745,7 +751,6 @@ function confirmDialog(h, accept = true) {
     picker = h.ui.getWindow('rwb-river-undo-picker');
     assert.equal(picker.title, 'Undo River (1 of 2)');
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
 
     // Picker now shows 1 of 1 (River #3 ONLY) - undone #1 and #2 must NOT be highlighted!
@@ -757,7 +762,6 @@ function confirmDialog(h, accept = true) {
 
     // Undo final River #3 -> whole map matches initial state cleanly
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
     assert.equal(h.ui.getWindow('rwb-river-undo-picker'), null);
     assert.equal(h.ui.tileSelection.tiles.length, 0);
@@ -817,7 +821,6 @@ function confirmDialog(h, accept = true) {
     picker.findWidget('riverUndoPickerNextAction').onClick();
     picker = h.ui.getWindow('rwb-river-undo-picker');
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
 
     picker = h.ui.getWindow('rwb-river-undo-picker');
@@ -825,7 +828,6 @@ function confirmDialog(h, accept = true) {
     assert.equal(picker.findWidget('riverUndoPickerUndoAction').isDisabled, false,
         'Once overlapping River #2 is undone, River #1 becomes undoable');
     picker.findWidget('riverUndoPickerUndoAction').onClick();
-    confirmDialog(h, true);
     h.flush();
 
     assert.equal(h.ui.getWindow('rwb-river-undo-picker'), null);

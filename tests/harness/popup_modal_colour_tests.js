@@ -186,14 +186,18 @@ function createHarness(opts) {
         const snippet = source.slice(Math.max(0, m.index - 220), m.index + 80);
         matches.push({ line, colour: m[1], snippet });
     }
-    assert.equal(matches.length, 21, `Expected exactly 21 colours: properties across all windows, found ${matches.length}`);
+    assert.equal(matches.length, 22, `Expected exactly 22 colours: properties across all windows, found ${matches.length}`);
 
     const mainMatches = matches.filter(x => x.colour === '[7, 7, 7]');
     assert.equal(mainMatches.length, 1, 'Only the main Landscape Editor window should use Light Blue [7, 7, 7]');
     assert(mainMatches[0].snippet.includes('classification: WINDOW_CLASS'), 'Only WINDOW_CLASS may keep [7, 7, 7]');
 
     const tealMatches = matches.filter(x => x.colour === '[9,9,9]' || x.colour === '[9, 9, 9]' || x.colour === '[9,9]');
-    assert.equal(tealMatches.length, 20, 'All 20 secondary ui.openWindow sites must use Teal [9,9,9] / [9,9]');
+    assert.equal(tealMatches.length, 20, 'All 20 standard secondary ui.openWindow sites must use Teal [9,9,9] / [9,9]');
+
+    const alertMatches = matches.filter(x => x.colour === '[26, 26, 26]');
+    assert.equal(alertMatches.length, 1, 'Red pseudo-modal alert dialog must use Bordeaux Red [26, 26, 26]');
+    assert(alertMatches[0].snippet.includes('RIVER_ALERT_WINDOW_CLASS_V09211'), 'Only the red alert dialog may use [26, 26, 26]');
 
     const greyMatches = matches.filter(x => x.colour.includes('0') || x.colour.includes('1'));
     assert.equal(greyMatches.length, 0, 'No secondary window should use grey or charcoal');
@@ -251,6 +255,15 @@ function createHarness(opts) {
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, true);
     builtWin.close();
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, false);
+
+    // 2d. Red Alert Dialog (v0.9211): Bordeaux Red [26,26,26], requires OK click, locks & unlocks cleanly
+    h.ctx.riverNotifyErrorV09145('Alert Title', 'First issue line.\nSecond issue line.');
+    const alertWin = h.ui.getWindow('rwb-alert-dialog');
+    assert(alertWin, 'Red pseudo-modal alert window must open');
+    assert.deepEqual(Array.from(alertWin.colours), [26, 26, 26], 'Alert dialog must use Bordeaux Red [26, 26, 26]');
+    assert.equal(mainWin.findWidget('selectPathButton').isDisabled, true, 'Main window locked while red alert open');
+    alertWin.findWidget('alertOkButton').onClick();
+    assert.equal(mainWin.findWidget('selectPathButton').isDisabled, false, 'Main window unlocked after OK');
 }
 
 // 3. Styles tab -> Save Style As & Visual Picker modal locking + [X] unlock
@@ -353,12 +366,6 @@ function createHarness(opts) {
     assert(undoWin);
     assert.deepEqual(Array.from(undoWin.colours), [9, 9, 9], 'Undo Picker uses Teal [9, 9, 9]');
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, true, 'Main window locked while Undo Picker open');
-    undoWin.findWidget('riverUndoPickerUndoAction').onClick();
-    assert.equal(undoWin.findWidget('riverUndoPickerPrevAction').isDisabled, true, 'Undo Picker Prev locked while Confirm open');
-    assert.equal(undoWin.findWidget('riverUndoPickerCloseAction').isDisabled, true, 'Undo Picker Close locked while Confirm open');
-    h.ui.getWindow('rwb-confirm-dialog').findWidget('confirmCancelButton').onClick();
-    assert.equal(undoWin.findWidget('riverUndoPickerPrevAction').isDisabled, false, 'Undo Picker Prev restored after Confirm Cancel');
-    assert.equal(undoWin.findWidget('riverUndoPickerCloseAction').isDisabled, false, 'Undo Picker Close restored after Confirm Cancel');
     undoWin.findWidget('riverUndoPickerCloseAction').onClick();
     assert.equal(mainWin.findWidget('riverWidthSpinner').isDisabled, false, 'Main window unlocked after Undo Picker Close');
 }

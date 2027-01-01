@@ -119,7 +119,13 @@ function createHarness(opts) {
         tool: null,
         tileSelection: { range: null, tiles: [] },
         getWindow(cls) { return windows.get(cls) || null; },
-        openWindow(desc) { return createWindow(desc); },
+        openWindow(desc) {
+            if (desc && desc.classification === 'rwb-alert-dialog') {
+                const msg = (desc.widgets || []).filter(w => w.type === 'label').map(w => w.text).join('\n');
+                uiErrors.push({ title: desc.title, message: msg });
+            }
+            return createWindow(desc);
+        },
         registerMenuItem(name, fn) { menuItems[name] = fn; },
         activateTool(t) { ui.tool = t; },
         showError(t, m) { uiErrors.push({ title: t, message: m }); }
@@ -279,23 +285,23 @@ function createHarness(opts) {
     };
 }
 
-// 1. Shrub & Rock classifier includes bushes, ferns, bulrushes, cacti, and rocks while excluding trees & statues/fountains/blocks
+// 1. Shrub & Flower classifier includes bushes, ferns, bulrushes, and cacti while excluding rocks, trees, and statues/fountains/blocks
 {
     const h = createHarness();
-    const shrubsAndRocks = h.ctx.riverGetAvailableShrubsAndRocksV09149();
-    const ids = shrubsAndRocks.map(x => x.identifier);
+    const shrubsAndFlowers = h.ctx.riverGetAvailableShrubsAndRocksV09149();
+    const ids = shrubsAndFlowers.map(x => x.identifier);
     for (const expected of [
         'rct2.scenery_small.tsh0',
         'rct2.scenery_small.tsh1',
         'rct2.scenery_small.fern1',
         'rct2.scenery_small.tbr',
-        'rct2.scenery_small.tbc',
-        'custom.scenery_small.boulder01',
-        'custom.scenery_small.rock01'
+        'rct2.scenery_small.tbc'
     ]) {
-        assert(ids.includes(expected), 'Shrubs & Rocks picker must include ' + expected);
+        assert(ids.includes(expected), 'Shrubs & Flowers picker must include ' + expected);
     }
     for (const excluded of [
+        'custom.scenery_small.boulder01',
+        'custom.scenery_small.rock01',
         'rct2.scenery_small.tcf',
         'rct2.scenery_small.to1',
         'rct2.scenery_small.tgs1',
@@ -304,7 +310,7 @@ function createHarness(opts) {
         'rct2.scenery_small.terb',
         'fidwell.v1.scenery_small.sb2palm1'
     ]) {
-        assert(!ids.includes(excluded), 'Shrubs & Rocks picker must exclude ' + excluded);
+        assert(!ids.includes(excluded), 'Shrubs & Flowers picker must exclude ' + excluded);
     }
 }
 
@@ -520,7 +526,7 @@ function createHarness(opts) {
     h1.ctx.setSceneryGroupDensityV09152('rocky', 'shrubs', 'low');
     h1.ctx.toggleTropicalTreeSelectionV09140('rct2.scenery_small.tcf', 'rocky_trees');
     h1.ctx.setSceneryItemWeightV09152('rocky_trees', 0, 5);
-    h1.ctx.toggleTropicalTreeSelectionV09140('custom.scenery_small.boulder01', 'rocky_shrubs');
+    h1.ctx.toggleTropicalTreeSelectionV09140('rct2.scenery_small.fern1', 'rocky_shrubs');
     h1.ctx.setSceneryItemWeightV09152('rocky_shrubs', 0, 1);
     h1.ctx.setTropicalTreeSlotColourV09140(0, 1, 21, 'rocky_shrubs');
 
@@ -532,7 +538,7 @@ function createHarness(opts) {
     assert.equal(h2.ctx.selectedRockyTrees.length, 1);
     assert.equal(h2.ctx.selectedRockyTrees[0].weight, 5);
     assert.equal(h2.ctx.selectedRockyShrubs.length, 1);
-    assert.equal(h2.ctx.selectedRockyShrubs[0].id, 'custom.scenery_small.boulder01');
+    assert.equal(h2.ctx.selectedRockyShrubs[0].id, 'rct2.scenery_small.fern1');
     assert.equal(h2.ctx.selectedRockyShrubs[0].weight, 1);
     assert.equal(h2.ctx.selectedRockyShrubs[0].primaryColour, 21);
 

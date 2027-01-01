@@ -243,28 +243,38 @@ const sharedStore = {};
     assert.equal(h.ctx.riverStrokeStarts.length, 0);
 }
 
-// 4. Riverwalk Point-to-Point respects Auto-straighten=Strong live hover preview
+// 4. Riverwalk Auto-straighten applies only to Freehand Drag, never Point-to-Point
 {
     const h = createHarness(80, 80, {});
     h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
+    assert.equal(win.findWidget('riverwalkStraightenDropdown').isDisabled, true, 'Auto-straighten disabled for Natural bank');
     win.findWidget('riverBankTypeDropdown').onChange(1); // Boardwalk -> Riverwalk (defaults Strong)
+    assert.equal(win.findWidget('riverwalkStraightenDropdown').isDisabled, false, 'Auto-straighten enabled for Boardwalk + Freehand Drag');
     win.findWidget('drawModeDropdown').onChange(1); // Point-to-Point
+    assert.equal(win.findWidget('riverwalkStraightenDropdown').isDisabled, true, 'Auto-straighten disabled for Point-to-Point');
     win.findWidget('selectPathButton').onClick();
     const tool = h.getActiveTool();
 
     tool.onDown({ isDown: true, mapCoords: { x: 20 * 32, y: 20 * 32 } });
-    // Slight 1-tile vertical wobble over 20 tiles -> Strong snaps cleanly to y=20!
+    // Slight 1-tile vertical slope over 20 tiles -> Point-to-Point must NOT auto-straighten it
     tool.onMove({ isDown: false, mapCoords: { x: 40 * 32, y: 21 * 32 } });
     tool.onDown({ isDown: true, mapCoords: { x: 40 * 32, y: 21 * 32 } });
     tool.onDown({ isDown: true, mapCoords: { x: 40 * 32, y: 21 * 32 } });
 
-    const bed = vm.runInContext('getPaintedRiverbedTiles()', h.ctx);
-    const minY = Math.min(...bed.map(t => t.y));
-    const maxY = Math.max(...bed.map(t => t.y));
-    assert(bed.length >= 20);
-    // Exact riverWidth rows cleanly without stair-step jog
-    assert.equal(maxY - minY + 1, h.ctx.riverWidth, 'Riverwalk Strong + Point-to-Point must produce straight horizontal canal matching riverWidth');
+    const bedP2P = vm.runInContext('getPaintedRiverbedTiles()', h.ctx);
+    const minYP2P = Math.min(...bedP2P.map(t => t.y));
+    const maxYP2P = Math.max(...bedP2P.map(t => t.y));
+    assert(bedP2P.length >= 20);
+    assert(maxYP2P - minYP2P + 1 > h.ctx.riverWidth, 'Point-to-Point must not auto-straighten slight diagonal stroke');
+
+    // Switching back to Freehand Drag re-enables Auto-straighten and snaps the same path to riverWidth rows
+    win.findWidget('drawModeDropdown').onChange(0);
+    assert.equal(win.findWidget('riverwalkStraightenDropdown').isDisabled, false, 'Auto-straighten re-enabled for Freehand Drag');
+    const bedFree = vm.runInContext('getPaintedRiverbedTiles()', h.ctx);
+    const minYFree = Math.min(...bedFree.map(t => t.y));
+    const maxYFree = Math.max(...bedFree.map(t => t.y));
+    assert.equal(maxYFree - minYFree + 1, h.ctx.riverWidth, 'Freehand Drag + Strong must snap slight diagonal stroke to riverWidth');
 }
 
 // 5. Point-to-Point works cleanly over Erase (un-erasing crossed tiles)
@@ -295,4 +305,33 @@ const sharedStore = {};
     assert(!h.ctx.riverErasedTileSetV09155['26,20'], 'Redrawing in Point-to-Point must un-erase crossed riverbed tiles');
 }
 
-console.log('PASS: point_to_point_draw_mode_tests (all 5 suites passed)');
+// 6 (v0.9207): Wide Boardwalk/Riverwalk (width=8) always has crisp right-angle square corners
+// in both Point-to-Point mode and Freehand Drag with Straighten=Off (no circular/rounded end-caps).
+{
+    const h = createHarness(80, 80, {});
+    h.menuItems['Landscape Editor']();
+    const win = h.ui.getWindow('river-waterfall-builder');
+    h.ctx.riverWidth = 8;
+    win.findWidget('riverBankTypeDropdown').onChange(1); // Boardwalk -> Riverwalk
+    win.findWidget('drawModeDropdown').onChange(1); // Point-to-Point
+    win.findWidget('selectPathButton').onClick();
+    const t = h.getActiveTool();
+    t.onDown({ isDown: true, mapCoords: { x: 20 * 32, y: 30 * 32 } });
+    t.onDown({ isDown: true, mapCoords: { x: 35 * 32, y: 30 * 32 } });
+    t.onDown({ isDown: true, mapCoords: { x: 35 * 32, y: 30 * 32 } });
+
+    const bedP2P = vm.runInContext('getPaintedRiverbedTiles()', h.ctx);
+    const minX = Math.min(...bedP2P.map(p => p.x)), maxX = Math.max(...bedP2P.map(p => p.x));
+    const minY = Math.min(...bedP2P.map(p => p.y)), maxY = Math.max(...bedP2P.map(p => p.y));
+    const expectedArea = (maxX - minX + 1) * (maxY - minY + 1);
+    assert.equal(maxY - minY + 1, 8, 'Width-8 Boardwalk must be exactly 8 tiles wide');
+    assert.equal(bedP2P.length, expectedArea, 'Point-to-Point Boardwalk must fill full rectangle with square right-angle corners (no rounded end-caps)');
+
+    // Freehand Drag with Straighten=Off must also keep crisp square right-angle corners
+    win.findWidget('drawModeDropdown').onChange(0); // Freehand Drag
+    win.findWidget('riverwalkStraightenDropdown').onChange(3); // Off
+    const bedOff = vm.runInContext('getPaintedRiverbedTiles()', h.ctx);
+    assert.equal(bedOff.length, expectedArea, 'Freehand Straighten=Off Boardwalk must also keep square right-angle corners');
+}
+
+console.log('PASS: point_to_point_draw_mode_tests (all 6 suites passed)');

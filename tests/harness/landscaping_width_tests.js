@@ -5,7 +5,7 @@ const a=src.indexOf('function riverFindSandySurfaceIndexV09099()');
 const b=src.indexOf('function generateRiver(',a);
 assert(a>=0&&b>a,'production surface paint helpers missing');
 const paint=src.slice(a,b);
-const config=src.slice(src.indexOf('function getCalculatedTotalWidth()'),src.indexOf('function getWaterLevelItems()'));
+const config=src.slice(src.indexOf('function getCalculatedTotalWidth()'),src.indexOf('function riverResetEraseStateV09155()'));
 function world(width,kind){
  const surfaces={},objects=[
   {identifier:'rct2.terrain_surface.sand',name:'Sand',index:6},

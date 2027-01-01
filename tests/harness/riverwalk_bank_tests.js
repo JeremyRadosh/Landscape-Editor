@@ -164,7 +164,7 @@ function buildSandbox(W, H, initCell, edgeObjects) {
 function finishBoardwalkAll(h) {
     const bw = h.getBwWin();
     assert(bw, 'Boardwalk Wizard window must open');
-    bw.widgets.find(w => w.type === 'button' && w.text === 'Add All').onClick();
+    bw.widgets.find(w => w.type === 'button' && w.text === 'Build All').onClick();
     bw.widgets.find(w => w.type === 'button' && w.text === 'Done').onClick();
 }
 
@@ -252,16 +252,15 @@ function finishBoardwalkAll(h) {
         }
     }
 
-    // Off mode in buildRiverTileList must match standard freehand rasterization (same bed tiles as Gentle Slope)
+    // Off mode in buildRiverTileList hugs the unstraightened diagonal using square right-angle stamps (no circular end-caps)
     h.ctx.riverPoints = diag.slice();
     h.ctx.riverStrokeStarts = [0];
     h.ctx.riverWidth = 2;
-    h.ctx.selectBankType('gentle_slope');
-    const freehandTiles = JSON.parse(JSON.stringify(h.ctx.buildRiverTileList())).map(t => `${t.x},${t.y}`).sort();
     h.ctx.selectBankType('riverwalk');
     h.ctx.setRiverwalkStraightenMode('off');
     const rwOffTiles = JSON.parse(JSON.stringify(h.ctx.buildRiverTileList())).map(t => `${t.x},${t.y}`).sort();
-    assert.deepEqual(rwOffTiles, freehandTiles, 'Riverwalk with Auto-straighten=Off must match freehand tile footprint');
+    assert(rwOffTiles.includes('10,10') && rwOffTiles.includes('23,23'), 'Off mode must cover full diagonal endpoints with square stamps');
+    assert(!rwOffTiles.includes('10,22') && !rwOffTiles.includes('22,10'), 'Off mode must hug diagonal without Strong 90-deg elbow');
 }
 
 // 3. Flat Riverwalk canal: vertical walls, 0 sloped tiles, untouched surroundings, Brick retaining-wall edges

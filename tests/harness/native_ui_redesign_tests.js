@@ -298,7 +298,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     const win = h.ui.getWindow('river-waterfall-builder');
     assert(win, 'Main window must open');
     assert.equal(win.width, 340);
-    assert.equal(win.height, 488);
+    assert.equal(win.height, 468);
     assert.equal(win.title, 'Landscape Editor - Water Features');
     assert.equal(win.findWidget('riverTabTitleLabel').text, 'Water Features');
     assert.equal(win.findWidget('statusLabel'), null, 'Cramped statusLabel line must be removed from main window');
@@ -371,11 +371,8 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     assert.deepEqual(Array.from(natDropdown.items), ['Off', 'Low', 'High']);
     assert.equal(natDropdown.selectedIndex, 0, 'Naturalize must default to Off');
     assert.equal(natDropdown.isDisabled, false, 'Naturalize must be enabled for user choice');
-    const poolWidthDropdown = win.findWidget('waterfallPoolWidthDropdown');
-    assert(poolWidthDropdown && poolWidthDropdown.type === 'dropdown', 'Waterfall Settings must include Pool width dropdown');
-    assert.deepEqual(Array.from(poolWidthDropdown.items), ['Natural', 'Wider (+1 tile/side)', 'Wider (+2 tiles/side)']);
-    assert.equal(poolWidthDropdown.selectedIndex, 0, 'Pool width must default to Natural');
-    assert.equal(poolWidthDropdown.isDisabled, false, 'Pool width must be enabled for user choice');
+    assert.equal(win.findWidget('waterfallPoolWidthDropdown'), null, 'Pool width dropdown must be removed from Water Features tab');
+    assert(win.findWidget('waterfallChurnOption').y < natDropdown.y, 'Waterfall churn must appear above Naturalize');
 
     // Switch to Info tab natively (no close/reopen) and verify layout
     const openBeforeTab = h.getOpenCount();
@@ -421,7 +418,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     // Style defaults to Grassy (alphabetical index 2, Edge=2) at fixed 472px Water tab height
     assert.equal(win.findWidget('landscapingTypeDropdown').selectedIndex, 2);
     assert.equal(win.findWidget('landscapingTotalLabel').text, 'With edge: 12 tiles');
-    assert.equal(win.height, 488);
+    assert.equal(win.height, 468);
 
     // Selecting -none- (index 0) forces Edge=0 ("No edge halo") and disables Water Edge spinner, then switching back restores Natural Edge=2
     win.findWidget('landscapingTypeDropdown').onChange(0); // -none-
@@ -443,7 +440,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     win.findWidget('landscapingTypeDropdown').onChange(5); // Tropical Beach
     const tbInfo = h.ui.getWindow('rwb-style-info-dialog');
     if (tbInfo) tbInfo.findWidget('infoOkButton').onClick();
-    assert.equal(win.height, 488);
+    assert.equal(win.height, 468);
     assert.equal(win.findWidget('landscapingTotalLabel').text, 'With edge: 13 tiles');
 
     // Edit Tropical Beach densities inside unified Styles tab and Save
@@ -475,7 +472,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
 
     // Switching Style back to Grassy keeps 488px Water tab & independent Grassy density without altering Tropical
     win.findWidget('landscapingTypeDropdown').onChange(2); // Grassy
-    assert.equal(win.height, 488);
+    assert.equal(win.height, 468);
     assert.equal(win.findWidget('landscapingTotalLabel').text, 'With edge: 13 tiles');
     openStylesTabForStyle(win, 'Natural', 'Grassy');
     assert.equal(win.findWidget('sceneryTreeDensityDropdown').selectedIndex, 0, 'Pre-populated Grassy tree density stays independent at Low');
@@ -533,7 +530,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     const win = h.ui.getWindow('river-waterfall-builder');
 
     // Water tab keeps 488px height; style swatch controls live in Styles tab
-    assert.equal(win.height, 488);
+    assert.equal(win.height, 468);
     assert.equal(win.findWidget('sceneryTreeDensityDropdown'), null, 'Density dropdowns must live inside Styles tab');
     assert.equal(win.findWidget('canalWallStyleButton'), null, 'Wall swatch must live inside Styles tab');
 
@@ -548,24 +545,29 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     hLegacyCliffs.menuItems['Landscape Editor']();
     const winCliffs = hLegacyCliffs.ui.getWindow('river-waterfall-builder');
     assert.equal(winCliffs.findWidget('landscapingTypeDropdown').selectedIndex, 2, 'Saved Cliffs prefs must fall back to Grassy');
-    assert.equal(winCliffs.height, 488);
+    assert.equal(winCliffs.height, 468);
     assert.equal(hLegacyCliffs.ctx.selectedBankType, 'gentle_slope');
     assert.equal(hLegacyCliffs.ctx.landscapingOptions.cliffs, false);
 
-    // Switch Bank to Boardwalk on Water tab (dismiss missing-item info notice) and open Boardwalk in Styles tab (422px tall)
+    // Switch Bank to Boardwalk on Water tab (dismiss missing-item info notice), check Auto-straighten on Water tab, then open Boardwalk in Styles tab (438px tall)
     win.findWidget('riverBankTypeDropdown').onChange(1); // Boardwalk -> Riverwalk
     const rwInfo = h.ui.getWindow('rwb-style-info-dialog');
     if (rwInfo) rwInfo.findWidget('infoOkButton').onClick();
-    assert.equal(win.height, 488);
-    const edRw = openStylesTabForStyle(win, 'Boardwalk', 'Riverwalk');
-    assert.equal(edRw.height, 438, 'Styles tab for Boardwalk must measure 438px cleanly');
-    assert.equal(edRw.findWidget('riverwalkStraightenLabel').isVisible, true, 'Auto-straighten label must appear for Riverwalk');
-    const straightenDd = edRw.findWidget('riverwalkStraightenDropdown');
-    assert.equal(straightenDd.isVisible, true, 'Auto-straighten dropdown must appear for Riverwalk');
+    assert.equal(win.height, 468);
+    assert.equal(win.findWidget('riverwalkStraightenLabel').isDisabled, false, 'Auto-straighten label must be enabled for Boardwalk + Freehand Drag');
+    const straightenDd = win.findWidget('riverwalkStraightenDropdown');
+    assert.equal(straightenDd.isDisabled, false, 'Auto-straighten dropdown must be enabled for Boardwalk + Freehand Drag');
     assert.deepEqual(Array.from(straightenDd.items), ['Strong', 'Medium', 'Low', 'Off']);
     assert.equal(straightenDd.selectedIndex, 0, 'Pre-populated Riverwalk Auto-straighten defaults to Strong (index 0)');
     straightenDd.onChange(2); // Low
-    assert.equal(edRw.findWidget('riverwalkStraightenDropdown').selectedIndex, 2);
+    assert.equal(win.findWidget('riverwalkStraightenDropdown').selectedIndex, 2);
+    win.findWidget('drawModeDropdown').onChange(1); // Point-to-Point
+    assert.equal(win.findWidget('riverwalkStraightenDropdown').isDisabled, true, 'Auto-straighten must disable in Point-to-Point mode');
+    win.findWidget('drawModeDropdown').onChange(0); // Back to Freehand Drag
+    assert.equal(win.findWidget('riverwalkStraightenDropdown').isDisabled, false, 'Auto-straighten must re-enable in Freehand Drag mode');
+    const edRw = openStylesTabForStyle(win, 'Boardwalk', 'Riverwalk');
+    assert.equal(edRw.height, 438, 'Styles tab for Boardwalk must measure 438px cleanly');
+    assert.equal(edRw.findWidget('riverwalkStraightenDropdown'), null, 'Auto-straighten dropdown must not appear on Styles tab');
     assert.equal(edRw.findWidget('sceneryTreeDensityDropdown').isVisible, false, 'Tree density dropdown must hide for Boardwalk');
     assert.equal(edRw.findWidget('sceneryShrubDensityDropdown').isVisible, false, 'Shrub density dropdown must hide for Boardwalk');
     assert.equal(edRw.findWidget('canalWallStyleLabel').isVisible, true);
@@ -745,7 +747,10 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     assert.equal(edReload.findWidget('riverwalkFencePrimaryColourPicker').colour, 14, 'Persisted fence primary colour must reload');
     assert.equal(hReload.ctx.riverwalkFenceSecondaryColour, 19, 'Persisted fence secondary colour must reload');
     assert.equal(hReload.ctx.riverwalkFenceTertiaryColour, 7, 'Persisted fence tertiary colour must reload');
-    assert.equal(edReload.findWidget('riverwalkStraightenDropdown').selectedIndex, 2, 'Persisted Auto-straighten Low must reload');
+    assert.equal(hReload.ctx.riverwalkStraightenMode, 'low', 'Persisted Auto-straighten Low must reload');
+    winReload.tabIndex = 0;
+    assert.equal(winReload.findWidget('riverwalkStraightenDropdown').selectedIndex, 2, 'Persisted Auto-straighten Low must reload on Water tab');
+    winReload.tabIndex = 3;
 
     // Switching Fence back to "None" cleanly restores the "None" preview image and clears persisted fence ID
     edReload.findWidget('riverwalkFenceStyleButton').onClick();
@@ -757,7 +762,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
 
     // Switching Styles tab category/style keeps Natural 486px height cleanly
     const edForest = openStylesTabForStyle(winReload, 'Natural', 'Forest');
-    assert.equal(edForest.height, 514, 'Forest Styles tab must measure 514px for header + Surface + Trees + Shrubs & Rocks');
+    assert.equal(edForest.height, 514, 'Forest Styles tab must measure 514px for header + Surface + Trees + Shrubs & Flowers');
     assert.equal(edForest.findWidget('canalWallStyleButton').isVisible, false);
     assert.equal(edForest.findWidget('rockyTreesCountLabel').isVisible, true);
     assert.equal(edForest.findWidget('rockyShrubsCountLabel').isVisible, true);
@@ -829,7 +834,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     const h = createHarness({ sharedStore });
     h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
-    assert.equal(win.height, 488);
+    assert.equal(win.height, 468);
 
     // Open Riverwalk inside Styles tab (438px)
     const ed = openStylesTabForStyle(win, 'Boardwalk', 'Riverwalk');
@@ -908,7 +913,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     const h2 = createHarness({ sharedStore });
     h2.menuItems['Landscape Editor']();
     const win2 = h2.ui.getWindow('river-waterfall-builder');
-    assert.equal(win2.height, 488);
+    assert.equal(win2.height, 468);
     const ed2 = openStylesTabForStyle(win2, 'Boardwalk', 'Riverwalk');
     assert.equal(ed2.height, 438);
     assert.equal(ed2.findWidget('riverwalkBinStyleButton').tooltip, 'Bin style: Litter Bin (click to change)');
@@ -923,7 +928,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
 }
 
 // 7. Unified Styles tab scenery controls across Tropical Beach, Forest & Rocky Shore:
-//    Ground/Wall swatches, Trees + Shrubs & Rocks, Density dropdowns, 1-5 item ratios, & colour pickers
+//    Ground/Wall swatches, Trees + Shrubs & Flowers, Density dropdowns, 1-5 item ratios, & colour pickers
 {
     const sharedStore = {};
     const h = createHarness({ sharedStore });
@@ -940,7 +945,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     assert.equal(edTb.findWidget('tropicalTreesCountLabel'), null, 'Obsolete single-row Tropical label must be removed');
     assert.equal(edTb.findWidget('rockyTreesCountLabel').isVisible, true);
     assert.equal(edTb.findWidget('rockyTreesCountLabel').text, 'Trees: 1 / 5', 'Pre-populated Tropical resolves Stock Palm (tpm) in mock park');
-    assert.equal(edTb.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Rocks: None');
+    assert.equal(edTb.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Flowers: None');
     assert.equal(edTb.findWidget('sceneryTreeDensityDropdown').selectedIndex, 1);
     assert.equal(edTb.findWidget('sceneryShrubDensityDropdown').selectedIndex, 1);
 
@@ -1017,12 +1022,12 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     h.ui.getWindow('rwb-visual-object-picker').findWidget('tropicalTreePickerDone').onClick();
     assert.equal(h.ui.getWindow('rwb-visual-object-picker'), null);
 
-    // Tropical Beach Shrubs & Rocks picker -> add Bush (index 0) and set weight 4 & overall Shrub density Low
+    // Tropical Beach Shrubs & Flowers picker -> add Bush (index 0) and set weight 4 & overall Shrub density Low
     edTb.findWidget('rockyShrubSlotButton_0').onClick();
     const tbShrubPicker = h.ui.getWindow('rwb-visual-object-picker');
-    assert(tbShrubPicker && tbShrubPicker.title === 'Tropical Beach Shrubs & Rocks');
+    assert(tbShrubPicker && tbShrubPicker.title === 'Tropical Beach Shrubs & Flowers');
     tbShrubPicker.findWidget('visualPickerItem_0').onClick(); // Bush
-    assert.equal(edTb.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Rocks: 1 / 5');
+    assert.equal(edTb.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Flowers: 1 / 5');
     edTb.findWidget('rockyShrubSlotDensity_0').onChange(3); // weight 4
     edTb.findWidget('sceneryShrubDensityDropdown').onChange(0); // Low
     tbShrubPicker.findWidget('tropicalTreePickerDone').onClick();
@@ -1036,7 +1041,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     const win2 = h2.ui.getWindow('river-waterfall-builder');
     const ed2Tb = openStylesTabForStyle(win2, 'Natural', 'Tropical Beach');
     assert.equal(ed2Tb.findWidget('rockyTreesCountLabel').text, 'Trees: 5 / 5');
-    assert.equal(ed2Tb.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Rocks: 1 / 5');
+    assert.equal(ed2Tb.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Flowers: 1 / 5');
     assert.equal(ed2Tb.findWidget('rockyTreeSlotPrimary_1').colour, 21);
     assert.equal(ed2Tb.findWidget('rockyTreeSlotSecondary_1').colour, 29);
     assert.equal(ed2Tb.findWidget('rockyTreeSlotDensity_0').selectedIndex, 4, 'Weight 5 must persist across reload');
@@ -1049,7 +1054,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     const ed2For = openStylesTabForStyle(win2, 'Natural', 'Forest');
     assert.equal(ed2For.height, 514);
     assert.equal(ed2For.findWidget('rockyTreesCountLabel').text, 'Trees: None');
-    assert.equal(ed2For.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Rocks: 1 / 5', 'Pre-populated Forest resolves Bush (tsh0)');
+    assert.equal(ed2For.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Flowers: 1 / 5', 'Pre-populated Forest resolves Bush (tsh0)');
     assert.equal(ed2For.findWidget('sceneryTreeDensityDropdown').selectedIndex, 2, 'Pre-populated Forest tree density starts High');
     assert.equal(ed2For.findWidget('sceneryShrubDensityDropdown').selectedIndex, 1, 'Pre-populated Forest shrub density starts Medium');
     assert.equal(ed2For.findWidget('rockyTreeSlotDensity_0').isDisabled, true);
@@ -1078,15 +1083,15 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     ed2For.findWidget('rockyTreeSlotDensity_0').onChange(4); // weight 5
     ed2For.findWidget('sceneryTreeDensityDropdown').onChange(0); // Low
 
-    // Forest Shrubs & Rocks: already has Bush (0), test non-recolorable pink Gardens (tg15, index 1) colour picker hiding
+    // Forest Shrubs & Flowers: already has Bush (0), test non-recolorable pink Gardens (tg15, index 1) colour picker hiding
     ed2For.findWidget('rockyShrubSlotButton_0').onClick();
     const fsPicker = h2.ui.getWindow('rwb-visual-object-picker');
-    assert(fsPicker && fsPicker.title === 'Forest Shrubs & Rocks');
+    assert(fsPicker && fsPicker.title === 'Forest Shrubs & Flowers');
     ed2For.findWidget('rockyShrubSlotDensity_0').onChange(0); // weight 1 on Bush
     ed2For.findWidget('sceneryShrubDensityDropdown').onChange(2); // High
     fsPicker.findWidget('visualPickerItem_1').onClick(); // Gardens (tg15)
-    assert.equal(ed2For.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Rocks: 2 / 5');
-    assert.equal(ed2For.findWidget('rockyShrubSlotButton_1').tooltip, 'Shrub/Rock 2: Gardens (click to change)');
+    assert.equal(ed2For.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Flowers: 2 / 5');
+    assert.equal(ed2For.findWidget('rockyShrubSlotButton_1').tooltip, 'Shrub/Flower 2: Gardens (click to change)');
     assert.equal(ed2For.findWidget('rockyShrubSlotPrimary_1').isVisible, false, 'tg15 (no primary flag) must hide Primary picker');
     assert.equal(ed2For.findWidget('rockyShrubSlotSecondary_1').isVisible, false, 'tg15 must hide Secondary picker even though sprite has 208..210 pixels');
     assert.equal(ed2For.findWidget('rockyShrubSlotTertiary_1').isVisible, false, 'tg15 must hide Tertiary picker');
@@ -1095,13 +1100,13 @@ function openStylesTabForStyle(win, categoryName, styleName) {
         o => o.op === 'image' && o.srcId === 85008 && o.colour === undefined && o.secondaryColour === 30 && o.tertiaryColour === 18),
         'Non-recolorable Gardens (tg15) preview must pass BrightPink (30) + Yellow (18) identity maps instead of Colour::black (0)');
     fsPicker.findWidget('visualPickerItem_1').onClick(); // Unselect Gardens
-    assert.equal(ed2For.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Rocks: 1 / 5');
+    assert.equal(ed2For.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Flowers: 1 / 5');
     ed2For.findWidget('stylesTabSaveButton').onClick();
 
     // Rocky Shore UI in Styles tab: 5 Trees + 5 Shrubs/Rocks + independent persistence
     const ed2Rock = openStylesTabForStyle(win2, 'Natural', 'Rocky Shore');
     assert.equal(ed2Rock.findWidget('rockyTreesCountLabel').text, 'Trees: 1 / 5', 'Pre-populated Rocky resolves Caucasian Fir (tcf)');
-    assert.equal(ed2Rock.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Rocks: 1 / 5', 'Pre-populated Rocky resolves Bush (tsh0)');
+    assert.equal(ed2Rock.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Flowers: 1 / 5', 'Pre-populated Rocky resolves Bush (tsh0)');
     ed2Rock.findWidget('rockyTreeSlotButton_0').onClick();
     const rtPicker = h2.ui.getWindow('rwb-visual-object-picker');
     assert(rtPicker && rtPicker.title === 'Rocky Shore Trees');
@@ -1112,9 +1117,9 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     ed2Rock.findWidget('sceneryTreeDensityDropdown').onChange(2); // High
     ed2Rock.findWidget('rockyShrubSlotButton_0').onClick();
     const rsPicker = h2.ui.getWindow('rwb-visual-object-picker');
-    assert(rsPicker && rsPicker.title === 'Rocky Shore Shrubs & Rocks', 'Clicking shrub slot switches picker to Shrubs & Rocks');
-    rsPicker.findWidget('visualPickerItem_2').onClick(); // Boulder alongside Bush
-    assert.equal(ed2Rock.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Rocks: 2 / 5');
+    assert(rsPicker && rsPicker.title === 'Rocky Shore Shrubs & Flowers', 'Clicking shrub slot switches picker to Shrubs & Flowers');
+    rsPicker.findWidget('visualPickerItem_1').onClick(); // Gardens alongside Bush
+    assert.equal(ed2Rock.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Flowers: 2 / 5');
     assert.equal(ed2Rock.findWidget('rockyShrubSlotPrimary_0').isVisible, true);
     ed2Rock.findWidget('rockyShrubSlotPrimary_0').onChange(18);
     ed2Rock.findWidget('rockyShrubSlotDensity_1').onChange(0); // weight 1
@@ -1122,20 +1127,18 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     assertNoNonGroupOverlap(ed2Rock.widgets, 'Styles tab (Rocky Shore populated slots)');
     ed2Rock.findWidget('stylesTabSaveButton').onClick();
 
-    // Switch back to Water tab Forest before h3 reload check + Pool width default
+    // Switch back to Water tab Forest before h3 reload check
     win2.tabIndex = 0;
     win2.findWidget('landscapingTypeDropdown').onChange(1); // Forest
     const forestInfo3 = h2.ui.getWindow('rwb-style-info-dialog');
     if (forestInfo3) forestInfo3.findWidget('infoOkButton').onClick();
-    win2.findWidget('waterfallPoolWidthDropdown').onChange(2); // Wider (+2 tiles/side)
     const h3 = createHarness({ sharedStore });
     h3.menuItems['Landscape Editor']();
     const win3 = h3.ui.getWindow('river-waterfall-builder');
-    assert.equal(win3.height, 488);
-    assert.equal(win3.findWidget('waterfallPoolWidthDropdown').selectedIndex, 2, 'Default Pool width must persist across reloads');
+    assert.equal(win3.height, 468);
     const ed3For = openStylesTabForStyle(win3, 'Natural', 'Forest');
     assert.equal(ed3For.findWidget('rockyTreesCountLabel').text, 'Trees: 2 / 5');
-    assert.equal(ed3For.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Rocks: 1 / 5');
+    assert.equal(ed3For.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Flowers: 1 / 5');
     assert.equal(ed3For.findWidget('sceneryTreeDensityDropdown').selectedIndex, 0, 'Forest Low tree density must persist');
     assert.equal(ed3For.findWidget('sceneryShrubDensityDropdown').selectedIndex, 2, 'Forest High shrub density must persist');
     assert.equal(ed3For.findWidget('rockyTreeSlotButton_0').tooltip, 'Tree 1: Oak Tree (click to change)');
@@ -1167,7 +1170,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     assert.equal(win.findWidget('landscapingTypeDropdown').selectedIndex, 2, 'Grassy starts at alphabetical index 2');
     const ed = openStylesTabForStyle(win, 'Natural', 'Grassy');
     assert.equal(ed.findWidget('rockyTreesCountLabel').text, 'Trees: None');
-    assert.equal(ed.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Rocks: 1 / 5', 'Pre-populated Grassy resolves Bush (tsh0)');
+    assert.equal(ed.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Flowers: 1 / 5', 'Pre-populated Grassy resolves Bush (tsh0)');
 
     // Open Grassy Trees picker (woodland-first) & select Oak Tree + adjust Bush
     ed.findWidget('rockyTreeSlotButton_0').onClick();
@@ -1192,7 +1195,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     assert.equal(winR.findWidget('landscapingTypeDropdown').selectedIndex, 2);
     const edR = openStylesTabForStyle(winR, 'Natural', 'Grassy');
     assert.equal(edR.findWidget('rockyTreesCountLabel').text, 'Trees: 1 / 5');
-    assert.equal(edR.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Rocks: 1 / 5');
+    assert.equal(edR.findWidget('rockyShrubsCountLabel').text, 'Shrubs & Flowers: 1 / 5');
     assert.equal(edR.findWidget('rockyTreeSlotDensity_0').selectedIndex, 4);
     assert.equal(edR.findWidget('sceneryTreeDensityDropdown').selectedIndex, 2);
     assert.equal(edR.findWidget('sceneryShrubDensityDropdown').selectedIndex, 0);

@@ -101,6 +101,10 @@ function buildSandbox(W, H, initCell, sharedStore) {
             getWindow() { return null; },
             openWindow(cfg) {
                 if (cfg.classification && cfg.classification.indexOf('waterfall') >= 0) wfWin = cfg;
+                if (cfg.classification === 'rwb-alert-dialog') {
+                    const body = (cfg.widgets || []).filter(w => w.type === 'label').map(w => w.text).join('\n');
+                    logs.push('ALERT_DIALOG: [' + cfg.title + '] ' + body);
+                }
                 return { close() {}, bringToFront() {}, findWidget() { return null; } };
             },
             showError(t, m) { logs.push('SHOW_ERROR: ' + m); },
@@ -328,7 +332,8 @@ function buildRiverWithHill(W, H, hillFn, opts) {
     assert.equal(!!planTwoBlocked.naturalized, false, 'Must refuse to protrude past lower flank ground slope');
 }
 
-// 4. Tight 1-row hill and 1-tile-wide stream on High: never block the build!
+// 4. Tight 1-row drop-off (width >= 3) now naturalizes by protruding interior column(s),
+//    while 1-tile-wide stream stays straight and shows the tight-cliff notice without blocking!
 {
     const hTight = buildRiverWithHill(50, 40, (x) => {
         if (x <= 24) return { b: 16, s: 0 };
@@ -336,8 +341,60 @@ function buildRiverWithHill(W, H, hillFn, opts) {
         return { b: 14, s: 0 };
     }, { width: 4, y: 20, bank: 'riverwalk', naturalize: 'high' });
     const pTight = JSON.parse(JSON.stringify(hTight.ctx.waterfallWizardPlan()));
-    assert.equal(pTight.valid, true, '1-row tight hill must never be blocked by High naturalize');
-    assert.equal(!!pTight.naturalized, false, '1-row tight hill gracefully stays straight');
+    assert.equal(pTight.valid, true, '1-row tight drop-off must be valid');
+    assert.equal(pTight.naturalized, true, '4-wide 1-row drop-off naturalizes by protruding interior tile(s)');
+    assert(pTight.approachTiles.length >= 1, 'Protruded tile(s) become upper-water approach tiles');
+    assert(pTight.dropTiles.some(t => t.x === 26), 'Front drop face placed on lower-river tile in front of protrusion');
+    const tightNotice = hTight.getWfWin().widgets.find(w => w.name === 'waterfallNaturalizeNotice');
+    assert(tightNotice && tightNotice.isVisible === false, 'Notice hidden when 1-row drop-off successfully naturalizes');
+    hTight.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(hTight.ctx.waterfallWizardSelections))[0].state, 'built',
+        '1-row naturalized waterfall builds cleanly: ' + hTight.logs.slice(-6).join(' | '));
+    const seedBeforeUndo = hTight.ctx.waterfallWizardSelections[0].naturalizeSeed;
+    hTight.ctx.waterfallWizardUndo();
+    const seedAfterUndo = hTight.ctx.waterfallWizardSelections[0].naturalizeSeed;
+    assert.notEqual(seedAfterUndo, seedBeforeUndo, 'Waterfall Undo must rotate naturalizeSeed so rebuilds roll a fresh random shape');
+
+    // Wide 1-row drop-off (width=8): High produces varied multi-group shapes + 2-tile juts into lower river,
+    // builds cleanly, and Undo restores raised lower-river tiles; Low produces varied widths at depth 1 only.
+    const hWideOne = buildRiverWithHill(55, 44, (x) => {
+        if (x <= 24) return { b: 16, s: 0 };
+        if (x === 25) return { b: 14, s: 12 };
+        return { b: 14, s: 0 };
+    }, { width: 8, y: 20, bank: 'riverwalk', naturalize: 'high' });
+    let sawDepth2 = false, sawMultiGroup = false, depth2Seed = null;
+    for (let seed = 10; seed <= 45; seed++) {
+        hWideOne.ctx.waterfallWizardSelections[0].naturalizeSeed = seed;
+        const pw = JSON.parse(JSON.stringify(hWideOne.ctx.waterfallWizardPlan()));
+        assert.equal(pw.valid, true, 'Wide 1-row High plan valid for seed=' + seed);
+        if (pw.approachTiles.some(t => t.x === 26)) { sawDepth2 = true; if (!depth2Seed) depth2Seed = seed; }
+        if (pw.naturalizeSummary && /[2-9] group\(s\)/.test(pw.naturalizeSummary)) sawMultiGroup = true;
+    }
+    assert(sawDepth2, 'Wide 1-row High must produce 2-tile juts into existing lower river');
+    assert(sawMultiGroup, 'Wide 1-row High must produce multi-group separated protrusions');
+    // Build a depth-2 plan and verify Undo restores the raised lower-river tile back to lower water Z
+    hWideOne.ctx.waterfallWizardSelections[0].naturalizeSeed = depth2Seed;
+    const pD2 = JSON.parse(JSON.stringify(hWideOne.ctx.waterfallWizardPlan()));
+    const raisedLower = pD2.approachTiles.find(t => t.x === 26);
+    const origLowerZ = hWideOne.ctx.getSurface(raisedLower.x, raisedLower.y).waterHeight;
+    hWideOne.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(hWideOne.ctx.waterfallWizardSelections))[0].state, 'built',
+        '1-row depth-2 waterfall builds cleanly: ' + hWideOne.logs.slice(-6).join(' | '));
+    assert(hWideOne.ctx.getSurface(raisedLower.x, raisedLower.y).waterHeight > origLowerZ, 'Depth-2 protrusion raised lower-river tile to upper water level');
+    hWideOne.ctx.waterfallWizardUndo();
+    assert.equal(hWideOne.ctx.getSurface(raisedLower.x, raisedLower.y).waterHeight, origLowerZ, 'Undo restores depth-2 raised lower-river tile back to original lower water level');
+
+    // Low mode on wide 1-row drop-off: stays depth 1 (never raises x=26) and varies protrusion counts > 1
+    hWideOne.ctx.waterfallWizardSelections[0].naturalizeMode = 'low';
+    let lowSawGt1 = false;
+    for (let seed = 10; seed <= 40; seed++) {
+        hWideOne.ctx.waterfallWizardSelections[0].naturalizeSeed = seed;
+        const pl = JSON.parse(JSON.stringify(hWideOne.ctx.waterfallWizardPlan()));
+        assert.equal(pl.valid, true, 'Wide 1-row Low plan valid for seed=' + seed);
+        assert(!pl.approachTiles.some(t => t.x === 26), '1-row Low must stay depth 1 (never raise lower river)');
+        if (pl.naturalizeMovedCols >= 2) lowSawGt1 = true;
+    }
+    assert(lowSawGt1, 'Wide 1-row Low must produce varied multi-tile protrusions across seeds');
 
     const hNarrow1 = buildRiverWithHill(55, 40, (x) => {
         if (x <= 24) return { b: 20, s: 0 };
@@ -348,6 +405,14 @@ function buildRiverWithHill(W, H, hillFn, opts) {
     }, { width: 1, y: 20, bank: 'riverwalk', naturalize: 'high' });
     const pNarrow1 = JSON.parse(JSON.stringify(hNarrow1.ctx.waterfallWizardPlan()));
     assert.equal(pNarrow1.valid, true, '1-tile-wide stream must never be blocked by High naturalize');
+    assert.equal(!!pNarrow1.naturalized, false, '1-tile-wide stream cannot naturalize');
+    const narrowNotice = hNarrow1.getWfWin().widgets.find(w => w.name === 'waterfallNaturalizeNotice');
+    assert(narrowNotice && narrowNotice.isVisible === true, '1-tile-wide stream with High naturalize shows tight notice');
+    hNarrow1.ctx.setWaterfallNaturalizeMode('off');
+    hNarrow1.ctx.waterfallWizardSelections[0].naturalizeMode = 'off';
+    hNarrow1.ctx.waterfallPreviewOpen();
+    const offNotice = hNarrow1.getWfWin().widgets.find(w => w.name === 'waterfallNaturalizeNotice');
+    assert(offNotice && offNotice.isVisible === false, 'Notice hidden when Naturalize is Off');
     assert.equal(!!pNarrow1.naturalized, false, '1-tile-wide stream gracefully stays straight');
 }
 
@@ -560,12 +625,10 @@ for (const natMode of ['off', 'low']) {
     h.ctx.waterfallChurnEnabled = false;
     h.ctx.selectBankType('natural');
     h.ctx.setWaterfallNaturalizeMode('off');
-    h.ctx.setWaterfallDefaultPoolExtra(1);
     h.ctx.riverBuildWithFeedback();
     assert(h.ctx.riverWaterfallCandidates.length >= 1, 'Expected candidate for per-waterfall settings check');
 
     const sel0 = JSON.parse(JSON.stringify(h.ctx.waterfallWizardSelections[0]));
-    assert.equal(sel0.poolExtra, 1, 'Candidate inherits default Pool width from main page');
     assert.equal(sel0.naturalizeMode, 'off', 'Candidate inherits default Naturalize from main page');
     assert.equal(sel0.churnEnabled, false, 'Candidate inherits default Churn setting from main page');
 
@@ -575,13 +638,248 @@ for (const natMode of ['off', 'low']) {
     assert.equal(natPlan.naturalizeMode, 'high', 'Per-waterfall Naturalize override applies even when main default is Off');
     assert.equal(h.ctx.waterfallNaturalizeMode, 'off', 'Global default remains unchanged by per-waterfall override');
 
-    // Verify clicking Build with Disable Clearance Checks OFF surfaces a popup error dialog and leaves waterfall pending
+    // Verify clicking Build with Disable Clearance Checks OFF opens red pseudo-modal alert dialog and leaves waterfall pending
     h.ctx.cheats.disableClearanceChecks = false;
     h.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
     assert.equal(JSON.parse(JSON.stringify(h.ctx.waterfallWizardSelections))[0].state, 'pending',
         'Blocked build must leave waterfall pending');
-    assert(h.logs.some(l => l.startsWith('SHOW_ERROR:') && l.includes('Disable Clearance Checks')),
-        'Disable Clearance Checks off must show popup alert');
+    assert(h.logs.some(l => l.startsWith('ALERT_DIALOG:') && l.includes('Disable Clearance Checks')),
+        'Disable Clearance Checks off must show red alert dialog');
+
+    // Verify Build All also blocks upfront when Disable Clearance Checks is OFF
+    const prevErrCount = h.logs.filter(l => l.startsWith('ALERT_DIALOG:')).length;
+    h.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build All').onClick();
+    assert(h.logs.filter(l => l.startsWith('ALERT_DIALOG:')).length > prevErrCount,
+        'Build All must show red alert dialog when Disable Clearance Checks is off');
+
+    // Verify stacked alerts: Paused + Disable Clearance Checks off both appear in ONE alert dialog
+    h.ctx.cheats.buildInPauseMode = false;
+    h.ctx.context.paused = true;
+    h.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    const stackedAlert = h.logs.filter(l => l.startsWith('ALERT_DIALOG:')).slice(-1)[0] || '';
+    assert(stackedAlert.includes('2 Issues') && stackedAlert.includes('Build in Pause Mode') && stackedAlert.includes('Disable Clearance Checks'),
+        'Multiple precondition failures must stack into one alert dialog; got: ' + stackedAlert);
+
+    // Verify Game Paused alone blocks Build with a clear alert dialog
+    h.ctx.cheats.disableClearanceChecks = true;
+    h.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(h.ctx.waterfallWizardSelections))[0].state, 'pending',
+        'Paused game without Build in Pause Mode must leave waterfall pending');
+    const pauseAlert = h.logs.filter(l => l.startsWith('ALERT_DIALOG:')).slice(-1)[0] || '';
+    assert(pauseAlert.includes('Game Is Paused') && pauseAlert.includes('Build in Pause Mode'),
+        'Paused game without Build in Pause Mode must show clear alert dialog');
+
+    // Verify Scenario Forbid Landscape Changes without Sandbox Mode blocks Build with a clear alert dialog
+    h.ctx.cheats.buildInPauseMode = true;
+    h.ctx.park = { getFlag: (f) => f === 'forbidLandscapeChanges' };
+    h.ctx.cheats.sandboxMode = false;
+    h.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(h.ctx.waterfallWizardSelections))[0].state, 'pending',
+        'forbidLandscapeChanges without Sandbox Mode must leave waterfall pending');
+    const landAlert = h.logs.filter(l => l.startsWith('ALERT_DIALOG:')).slice(-1)[0] || '';
+    assert(landAlert.includes('Landscape Changes Forbidden') && landAlert.includes('Sandbox Mode'),
+        'forbidLandscapeChanges without Sandbox Mode must show clear alert dialog');
+
+    // Verify Sandbox Mode + Build in Pause Mode allow the build to proceed
+    h.ctx.cheats.sandboxMode = true;
+    h.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(h.ctx.waterfallWizardSelections))[0].state, 'built',
+        'Enabling Build in Pause Mode and Sandbox Mode must allow waterfall build to proceed');
+
+    // Verify Option A: hilly river blocks upfront in riverBuildWithFeedback when Disable Clearance Checks is OFF
+    const hEarlyBlock = buildSandbox(55, 42, (x) => ({ b: (x >= 24 && x <= 32) ? 20 : 14, s: 0 }));
+    hEarlyBlock.ctx.cheats.disableClearanceChecks = false;
+    hEarlyBlock.ctx.riverWidth = 4;
+    hEarlyBlock.ctx.riverDepth = 3;
+    hEarlyBlock.ctx.waterLevel = 2;
+    const earlyPts = [];
+    for (let x = 10; x <= 44; x++) earlyPts.push({ x, y: 21 });
+    hEarlyBlock.ctx.riverPoints = earlyPts;
+    hEarlyBlock.ctx.riverStrokeStarts = [0];
+    hEarlyBlock.ctx.riverBuildWithFeedback();
+    assert(hEarlyBlock.logs.some(l => l.startsWith('ALERT_DIALOG:') && l.includes('Disable Clearance Checks')),
+        'Hilly river Build River must warn upfront with red alert dialog when Disable Clearance Checks is off');
+    assert.equal(hEarlyBlock.ctx.map.getTile(15, 21).elements[0].waterHeight, 0,
+        'Blocked hilly river must not dig or flood any terrain');
+
+    // Verify flat river still builds when Disable Clearance Checks is OFF
+    const hFlatOk = buildSandbox(40, 30, () => ({ b: 14, s: 0 }));
+    hFlatOk.ctx.cheats.disableClearanceChecks = false;
+    hFlatOk.ctx.riverWidth = 2;
+    hFlatOk.ctx.riverDepth = 3;
+    hFlatOk.ctx.waterLevel = 2;
+    const flatPts = [];
+    for (let x = 8; x <= 30; x++) flatPts.push({ x, y: 15 });
+    hFlatOk.ctx.riverPoints = flatPts;
+    hFlatOk.ctx.riverStrokeStarts = [0];
+    hFlatOk.ctx.riverBuildWithFeedback();
+    assert(hFlatOk.ctx.map.getTile(18, 15).elements[0].waterHeight > 0,
+        'Flat river must still build without requiring Disable Clearance Checks');
 }
 
-console.log('PASS: Waterfall Settings Naturalize (Off/Low/High), multi-step independence, 2-tile bank containment, 90-degree side walls, dead-end overhang trimming, diagonal waterfall preservation, elevated-cliff guard, widening pool connectivity, tight-hill fallback, per-waterfall independence, popup alerts, and persistence verified');
+// 11. TC21 & TC22 regressions (v0.9201):
+//     - TC21: Tight 5-row hillside with 3 drops (1-tile intermediate pools) MUST naturalize on High instead of staying straight.
+//     - TC22: Detached 1-tile drop island separated by a dry cliff notch must be pruned so no isolated waterfall cube survives.
+{
+    // TC21: 5-row slope, 10 base units high (5 water levels), 3 drops -> rows 1..5 packed as Drop1, Pool1, Drop2, Pool2, Drop3.
+    const tc21Hill = makeGentleHill(10, 5, 2);
+    const hTc21 = buildRiverWithHill(55, 42, tc21Hill, { width: 4, naturalize: 'high' });
+    hTc21.ctx.waterfallWizardSelections[0].steps = 3;
+    hTc21.ctx.waterfallWizardSelections[0].naturalizeSeed = 424242;
+    hTc21.ctx.waterfallPreviewOpen();
+    const pTc21 = JSON.parse(JSON.stringify(hTc21.ctx.waterfallWizardPlan()));
+    assert.equal(pTc21.valid, true, 'TC21 tight 3-drop waterfall must be valid');
+    assert.equal(pTc21.steps, 3, 'TC21 must keep 3 drops');
+    assert.equal(pTc21.naturalized, true, 'TC21 tight 5-row 3-drop waterfall MUST naturalize on High');
+    assert(pTc21.naturalizeMovedCols >= 1, 'TC21 must adjust at least 1 column across its drops');
+    const tc21Notice = hTc21.getWfWin().widgets.find(w => w.name === 'waterfallNaturalizeNotice');
+    assert(tc21Notice && tc21Notice.isVisible === false, 'Notice hidden once tight 3-drop waterfall naturalizes');
+    hTc21.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(hTc21.ctx.waterfallWizardSelections))[0].state, 'built', 'TC21 naturalized 3-drop waterfall builds cleanly');
+
+    // TC22: Drop row split by a 1-tile dry notch in the authorized corridor must prune the stranded 1-tile drop island.
+    const hTc22 = buildRiverWithHill(55, 42, makeGentleHill(8, 4, 2), { width: 5, naturalize: 'high' });
+    const cand22 = hTc22.ctx.riverWaterfallCandidates[0];
+    const basePlan22 = JSON.parse(JSON.stringify(hTc22.ctx.waterfallWizardPlan()));
+    assert(basePlan22.valid && basePlan22.dropTiles.length >= 5, 'TC22 setup valid');
+    // Carve a 1-tile dry notch inside the water corridor one column from the edge to split the drop row
+    const ys22 = [...new Set(basePlan22.dropTiles.map(t => t.y))].sort((a, b) => a - b);
+    const notchY = ys22[ys22.length - 2];
+    const islandY = ys22[ys22.length - 1];
+    for (let x = cand22.geometry.upperMouth.long; x <= cand22.geometry.lowerMouth.long; x++) {
+        delete hTc22.ctx.waterfallWaterCorridor[x + ',' + notchY];
+    }
+    const pTc22 = JSON.parse(JSON.stringify(hTc22.ctx.waterfallWizardPlan()));
+    assert.equal(pTc22.valid, true, 'TC22 notched waterfall remains valid after pruning detached island');
+    assert(!pTc22.allTiles.some(t => t.y === islandY),
+        'Stranded 1-tile drop island at y=' + islandY + ' behind dry notch y=' + notchY + ' must be pruned');
+}
+
+// 12. TC23 regressions (v0.9204):
+//     - 4-row steep cliff allows up to 4 drops (using 1-tile ledges when pool space < steps - 1) and builds cleanly.
+//     - Elevated pool/drop tiles flanking lower dry terrain are pruned inward so zero water tiles float without sides.
+{
+    // 4-row steep sloped cliff (x=21..24), 16 base units high (8 water levels), width 6:
+    const steep4Hill = (x) => {
+        if (x <= 20) return { b: 30, s: 0 };
+        if (x === 21) return { b: 26, s: 12 };
+        if (x === 22) return { b: 22, s: 12 };
+        if (x === 23) return { b: 18, s: 12 };
+        if (x === 24) return { b: 14, s: 12 };
+        return { b: 14, s: 0 };
+    };
+    const hTc23Drops = buildRiverWithHill(55, 42, steep4Hill, { width: 6, y: 20, bank: 'riverwalk', naturalize: 'off' });
+    const pBase23 = JSON.parse(JSON.stringify(hTc23Drops.ctx.waterfallWizardPlan()));
+    assert.equal(pBase23.valid, true, 'TC23 4-row steep cliff base plan valid');
+    assert.equal(pBase23.maxSteps, 4, '4-row tall cliff must allow up to 4 drops (not capped at 2)');
+    hTc23Drops.ctx.waterfallWizardSelections[0].steps = 3;
+    const p3 = JSON.parse(JSON.stringify(hTc23Drops.ctx.waterfallWizardPlan()));
+    assert.equal(p3.valid, true, 'TC23 3-drop plan on 4-row cliff must be valid');
+    assert.equal(p3.steps, 3, 'TC23 3-drop plan produces 3 drops');
+    hTc23Drops.ctx.waterfallWizardSelections[0].steps = 4;
+    const p4 = JSON.parse(JSON.stringify(hTc23Drops.ctx.waterfallWizardPlan()));
+    assert.equal(p4.valid, true, 'TC23 4-drop plan on 4-row cliff must be valid');
+    assert.equal(p4.steps, 4, 'TC23 4-drop plan produces 4 drops');
+    hTc23Drops.getWfWin().widgets.find(w => w.type === 'button' && w.text === 'Build').onClick();
+    assert.equal(JSON.parse(JSON.stringify(hTc23Drops.ctx.waterfallWizardSelections))[0].state, 'built', 'TC23 4-drop waterfall builds cleanly');
+
+    // Bank containment test: outer flanks outside y=18..23 drop to b=14 at x=22..23
+    // while interior y=18..23 stays high (>= pool waterZ) -> exposed outer edge tiles (y=18, y=23) must be pruned inward!
+    const exposedFlankHill = (x, y) => {
+        if (x <= 20) return { b: 30, s: 0 };
+        if (x >= 25) return { b: 14, s: 0 };
+        if ((x === 22 || x === 23) && (y <= 17 || y >= 24)) return { b: 14, s: 0 };
+        if (x === 21) return { b: 28, s: 12 };
+        if (x === 22) return { b: 26, s: 12 };
+        if (x === 23) return { b: 24, s: 12 };
+        return { b: 16, s: 12 };
+    };
+    const hTc23Bank = buildRiverWithHill(55, 42, exposedFlankHill, { width: 6, y: 20, bank: 'riverwalk', naturalize: 'off' });
+    hTc23Bank.ctx.waterfallWizardSelections[0].steps = 2;
+    const pBank = JSON.parse(JSON.stringify(hTc23Bank.ctx.waterfallWizardPlan()));
+    assert.equal(pBank.valid, true, 'TC23 exposed-flank cliff narrows inward cleanly instead of building floating water');
+    const poolRow22 = pBank.rows.find(r => r.type === 'pool' && r.tiles.some(t => t.x === 22));
+    assert(poolRow22, 'Pool row at x=22 exists');
+    const poolYs = poolRow22.tiles.map(t => t.y);
+    assert(!poolYs.includes(18) && !poolYs.includes(23),
+        'Exposed outer pool edge tiles (y=18, y=23) beside lower dry bank must be pruned inward (got y=' + poolYs.join(',') + ')');
+}
+
+// 13. TC24 regression (v0.9212):
+//     When a lower-shore single-drop waterfall has an upper corridor wider than the lower lake mouth
+//     (e.g. 12-tile upper mouth dropping into 10-tile lower mouth), the 2 outer corner tiles at the
+//     drop row must be promoted into the drop face instead of sticking out as protruding upper-water "ears"
+//     with 90-degree side waterfall walls.
+{
+    const h24 = buildSandbox(40, 30, (x, y) => {
+        // Upper lake on x=6..15, y=8..19 (12 tiles wide, waterHeight=144, baseHeight=14)
+        if (x >= 6 && x <= 15 && y >= 8 && y <= 19) return { b: 14, s: 0, w: 144 };
+        // Lower lake on x=19..28, y=9..18 (10 tiles wide — 1 tile narrower on each side, waterHeight=96, baseHeight=8)
+        if (x >= 19 && x <= 28 && y >= 9 && y <= 18) return { b: 8, s: 0, w: 96 };
+        // Dry corridor x=16..18, y=8..19 sloping down from upper plateau (b=20) to lower (b=14)
+        if (x <= 16) return { b: 20, s: 0, w: 0 };
+        if (x === 17) return { b: 18, s: 0, w: 0 };
+        if (x === 18) return { b: 16, s: 0, w: 0 };
+        return { b: 14, s: 0, w: 0 };
+    });
+    const auth = {};
+    for (let x = 16; x <= 18; x++) for (let y = 8; y <= 19; y++) auth[x + ',' + y] = true;
+    const upperMouth = [];
+    for (let y = 8; y <= 19; y++) upperMouth.push({ x: 15, y });
+    const lowerMouth = [];
+    for (let y = 9; y <= 18; y++) lowerMouth.push({ x: 19, y });
+    h24.ctx.riverWidth = 10;
+    h24.ctx.riverDepth = 3;
+    h24.ctx.waterLevel = 2;
+    const cand24 = {
+        upper: { z: 160, waterZ: 144 },
+        lower: { z: 112, waterZ: 96 },
+        requestedSteps: 1,
+        guideTiles: [{ x: 16, y: 13 }, { x: 17, y: 13 }, { x: 18, y: 13 }],
+        upperContact: upperMouth,
+        lowerContact: lowerMouth,
+        geometry: {
+            axis: 'x',
+            upperMouth: { long: 15, minCross: 8, maxCross: 19, width: 12 },
+            lowerMouth: { long: 19, minCross: 9, maxCross: 18, width: 10 },
+            mouthSpread: {}
+        }
+    };
+    h24.ctx.waterfallGetWaterCorridor = () => auth;
+    const rawPlan24 = h24.ctx.waterfallPlanTopologicalCandidate(cand24);
+    h24.ctx.waterfallValidateTopologyFaces(cand24, rawPlan24);
+    const plan24 = JSON.parse(JSON.stringify(rawPlan24));
+    assert.equal(plan24.valid, true, 'TC24 narrower-lower-mouth waterfall plan must remain valid after topological validation; warnings=' + (plan24.warnings || []).join(' | '));
+    assert.equal(plan24.dropTiles.length, 12, 'TC24 drop face must span all 12 tiles without protruding upper-water ears');
+    const faceDirs = new Set();
+    for (const f of plan24.dropTiles) for (const e of f.edges) faceDirs.add(e);
+    assert.equal(faceDirs.size, 1, 'TC24 drop face must have 1 straight orientation (0 side-wall ears); got dirs=' + Array.from(faceDirs).join(','));
+
+    // TC24b: When flanking banks drop down before the lower lake (e.g. x=17..18 flanked by lower ground b=14),
+    // 1-drop must pull the waterfall upstream so upper water does not stick out beyond the surrounding terrain.
+    const h24b = buildSandbox(40, 30, (x, y) => {
+        if (x >= 6 && x <= 15 && y >= 8 && y <= 19) return { b: 14, s: 0, w: 144 };
+        if (x >= 19 && x <= 28 && y >= 9 && y <= 18) return { b: 8, s: 0, w: 96 };
+        const inCorridor = (x >= 16 && x <= 18 && y >= 8 && y <= 19);
+        if (inCorridor) {
+            if (x === 16) return { b: 20, s: 0, w: 0 };
+            if (x === 17) return { b: 18, s: 0, w: 0 };
+            return { b: 16, s: 0, w: 0 };
+        }
+        // Flanking dry banks outside y=8..19: upper plateau ends at x=16, drops to lower level b=14 at x>=17
+        if (x <= 16) return { b: 20, s: 0, w: 0 };
+        return { b: 14, s: 0, w: 0 };
+    });
+    h24b.ctx.riverWidth = 10;
+    h24b.ctx.riverDepth = 3;
+    h24b.ctx.waterLevel = 2;
+    h24b.ctx.waterfallGetWaterCorridor = () => auth;
+    const rawPlan24b = h24b.ctx.waterfallPlanTopologicalCandidate(cand24);
+    h24b.ctx.waterfallValidateTopologyFaces(cand24, rawPlan24b);
+    const plan24b = JSON.parse(JSON.stringify(rawPlan24b));
+    assert.equal(plan24b.valid, true, 'TC24b bank-contained single-drop plan must be valid');
+    const dropXs24b = new Set(plan24b.dropTiles.map(t => t.x));
+    assert(!dropXs24b.has(18), 'TC24b single-drop must move upstream off x=18 so upper water does not stick out past flanking banks; got dropXs=' + Array.from(dropXs24b).join(','));
+}
+
+console.log('PASS: Waterfall Settings Naturalize (Off/Low/High), multi-step independence, 2-tile bank containment, 90-degree side walls, dead-end overhang trimming, diagonal waterfall preservation, elevated-cliff guard, widening pool connectivity, tight-hill fallback, TC21 tight 3-drop naturalize, TC22 detached drop-island pruning, TC23 max drops & bank containment, TC24 lower-shore ear trim, per-waterfall independence, popup alerts, and persistence verified');
