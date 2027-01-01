@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9214 (River construction performance optimization: memoize riverbed rasterization, cache surface lookups in Forest bank painting, and tighten undo snapshot footprint).
+// Landscape Editor — experimental v0.9215 (Shareable Style Codes: Export and Import Natural/Boardwalk styles with editable name & Overwrite/Rename/Cancel conflict dialog on Styles tab).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9214";
+var PLUGIN_VERSION = "0.9215";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -26,7 +26,8 @@ var SECONDARY_POPUP_CLASSES_V09169 = [
     "rwb-river-undo-picker",
     "rwb-visual-object-picker",
     "rwb_boardwalk",
-    "rwb-alert-dialog"
+    "rwb-alert-dialog",
+    "rwb-style-import"
 ];
 var riverClosingPopupSetV09169 = {};
 var riverVisualPickerRefreshClosingV09169 = false;
@@ -127,8 +128,8 @@ var MAIN_WINDOW_RIVER_HEIGHT = 474 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_TERRAFORM_HEIGHT_V09175 = 457 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_TERRAFORM_SINGLE_HEIGHT_V09185 = 415 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_SCENERY_HEIGHT_V09191 = 360 + MAIN_TAB_HEADER_SHIFT_V09192;
-var MAIN_WINDOW_STYLES_NATURAL_HEIGHT_V09191 = 498 + MAIN_TAB_HEADER_SHIFT_V09192;
-var MAIN_WINDOW_STYLES_BOARDWALK_HEIGHT_V09191 = 422 + MAIN_TAB_HEADER_SHIFT_V09192;
+var MAIN_WINDOW_STYLES_NATURAL_HEIGHT_V09191 = 524 + MAIN_TAB_HEADER_SHIFT_V09192;
+var MAIN_WINDOW_STYLES_BOARDWALK_HEIGHT_V09191 = 448 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_INFO_HEIGHT = 293 + MAIN_TAB_HEADER_SHIFT_V09192;
 var SWATCH_BTN_WIDTH = 47;
 var SWATCH_BTN_HEIGHT = 68;
@@ -233,6 +234,321 @@ function getRiverTabWindowHeight() {
 var STYLE_EDITOR_WINDOW_CLASS_V09163 = "rwb-style-editor";
 var STYLE_SAVE_AS_WINDOW_CLASS_V09163 = "rwb-style-save-as";
 var STYLE_INFO_DIALOG_CLASS_V09163 = "rwb-style-info-dialog";
+var STYLE_IMPORT_WINDOW_CLASS_V09215 = "rwb-style-import";
+var STYLE_CODE_PREFIX_V09215 = "LE1:";
+var STYLE_BASE64_CHARS_V09215 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+var riverStyleImportSeqV09215 = 0;
+
+function riverBase64UrlEncodeV09215(str) {
+    var utf8 = encodeURIComponent(String(str || "")).replace(/%([0-9A-F]{2})/g, function (_, p1) {
+        return String.fromCharCode(parseInt(p1, 16));
+    });
+    var out = "";
+    var i = 0;
+    while (i < utf8.length) {
+        var b0 = utf8.charCodeAt(i++) & 255;
+        var hasB1 = i < utf8.length;
+        var b1 = hasB1 ? (utf8.charCodeAt(i++) & 255) : 0;
+        var hasB2 = i < utf8.length;
+        var b2 = hasB2 ? (utf8.charCodeAt(i++) & 255) : 0;
+        var triple = (b0 << 16) | (b1 << 8) | b2;
+        out += STYLE_BASE64_CHARS_V09215.charAt((triple >> 18) & 63);
+        out += STYLE_BASE64_CHARS_V09215.charAt((triple >> 12) & 63);
+        if (hasB1) out += STYLE_BASE64_CHARS_V09215.charAt((triple >> 6) & 63);
+        if (hasB2) out += STYLE_BASE64_CHARS_V09215.charAt(triple & 63);
+    }
+    return out;
+}
+
+function riverBase64UrlDecodeV09215(code) {
+    var clean = String(code || "").replace(/\s+/g, "").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    if (!clean || (clean.length % 4) === 1) return null;
+    var bytes = "";
+    var i = 0;
+    while (i < clean.length) {
+        var c0 = STYLE_BASE64_CHARS_V09215.indexOf(clean.charAt(i++));
+        var c1 = STYLE_BASE64_CHARS_V09215.indexOf(clean.charAt(i++));
+        var hasC2 = i < clean.length;
+        var c2 = hasC2 ? STYLE_BASE64_CHARS_V09215.indexOf(clean.charAt(i++)) : 0;
+        var hasC3 = i < clean.length;
+        var c3 = hasC3 ? STYLE_BASE64_CHARS_V09215.indexOf(clean.charAt(i++)) : 0;
+        if (c0 < 0 || c1 < 0 || (hasC2 && c2 < 0) || (hasC3 && c3 < 0)) return null;
+        var triple = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
+        bytes += String.fromCharCode((triple >> 16) & 255);
+        if (hasC2) bytes += String.fromCharCode((triple >> 8) & 255);
+        if (hasC3) bytes += String.fromCharCode(triple & 255);
+    }
+    try {
+        var pct = "";
+        for (var j = 0; j < bytes.length; j++) {
+            var hex = bytes.charCodeAt(j).toString(16).toUpperCase();
+            pct += "%" + (hex.length < 2 ? "0" + hex : hex);
+        }
+        return decodeURIComponent(pct);
+    } catch (_e) {
+        return null;
+    }
+}
+
+function riverPackScenerySlotsV09215(list) {
+    var out = [];
+    if (!Array.isArray(list)) return out;
+    for (var i = 0; i < list.length && out.length < 5; i++) {
+        var it = list[i];
+        if (!it || typeof it.id !== "string" || !it.id) continue;
+        out.push([
+            it.id,
+            clamp(Math.round(Number(it.weight) || 3), 1, 5),
+            typeof it.primaryColour === "number" ? it.primaryColour : 13,
+            typeof it.secondaryColour === "number" ? it.secondaryColour : 24,
+            typeof it.tertiaryColour === "number" ? it.tertiaryColour : 16
+        ]);
+    }
+    return out;
+}
+
+function riverUnpackScenerySlotsV09215(arr) {
+    var out = [];
+    if (!Array.isArray(arr)) return out;
+    for (var i = 0; i < arr.length && out.length < 5; i++) {
+        var row = arr[i];
+        if (!Array.isArray(row) || typeof row[0] !== "string" || !row[0]) continue;
+        out.push({
+            id: row[0],
+            weight: clamp(Math.round(Number(row[1]) || 3), 1, 5),
+            primaryColour: typeof row[2] === "number" ? clamp(Math.round(row[2]), 0, 31) : 13,
+            secondaryColour: typeof row[3] === "number" ? clamp(Math.round(row[3]), 0, 31) : 24,
+            tertiaryColour: typeof row[4] === "number" ? clamp(Math.round(row[4]), 0, 31) : 16
+        });
+    }
+    return out;
+}
+
+function riverExportStyleCodeV09215(styleObj) {
+    if (!styleObj) return "";
+    var isBw = riverGetStyleTypeV09191(styleObj) === "boardwalk";
+    var payload = {
+        v: 1,
+        t: isBw ? "b" : "n",
+        n: riverTrimNameV09163(styleObj.name || "Imported Style").slice(0, 25),
+        bk: String(styleObj.baseKey || (isBw ? "riverwalk" : "grassy"))
+    };
+    if (isBw) {
+        payload.cw = String(styleObj.canalWallEdgeId || "");
+        payload.ps = String(styleObj.pathSurfaceId || "");
+        payload.fn = String(styleObj.fenceId || "");
+        payload.fc = [
+            typeof styleObj.fencePrimaryColour === "number" ? styleObj.fencePrimaryColour : 24,
+            typeof styleObj.fenceSecondaryColour === "number" ? styleObj.fenceSecondaryColour : 2,
+            typeof styleObj.fenceTertiaryColour === "number" ? styleObj.fenceTertiaryColour : 0
+        ];
+        payload.bi = [String(styleObj.binId || ""), clamp(Math.round(Number(styleObj.binFrequency) || 5), 1, 10)];
+        payload.li = [String(styleObj.lightId || ""), clamp(Math.round(Number(styleObj.lightFrequency) || 4), 1, 10)];
+        payload.be = [String(styleObj.benchId || ""), clamp(Math.round(Number(styleObj.benchFrequency) || 5), 1, 10)];
+    } else {
+        payload.g = String(styleObj.groundId || "");
+        payload.w = String(styleObj.wallId || "");
+        payload.td = SCENERY_GROUP_DENSITIES_V09152.indexOf(styleObj.treeDensity) >= 0 ? styleObj.treeDensity : "medium";
+        payload.sd = SCENERY_GROUP_DENSITIES_V09152.indexOf(styleObj.shrubDensity) >= 0 ? styleObj.shrubDensity : "low";
+        payload.tr = riverPackScenerySlotsV09215(styleObj.trees);
+        payload.sh = riverPackScenerySlotsV09215(styleObj.shrubs);
+    }
+    return STYLE_CODE_PREFIX_V09215 + riverBase64UrlEncodeV09215(JSON.stringify(payload));
+}
+
+function riverParseStyleCodeV09215(rawText) {
+    var trimmed = String(rawText || "").replace(/\s+/g, "");
+    if (!trimmed) return { ok: false, error: "No style code was entered." };
+    if (trimmed.indexOf(STYLE_CODE_PREFIX_V09215) !== 0) {
+        return { ok: false, error: 'Style code must start with "' + STYLE_CODE_PREFIX_V09215 + '".' };
+    }
+    var decoded = riverBase64UrlDecodeV09215(trimmed.slice(STYLE_CODE_PREFIX_V09215.length));
+    if (!decoded) return { ok: false, error: "Style code could not be decoded. Make sure the full code was copied." };
+    var p = null;
+    try { p = JSON.parse(decoded); } catch (_e) { p = null; }
+    if (!p || typeof p !== "object" || p.v !== 1) {
+        return { ok: false, error: "Unrecognized or unsupported style code version." };
+    }
+    if (p.t !== "n" && p.t !== "b") {
+        return { ok: false, error: "Style code is missing a valid style type (Natural or Boardwalk)." };
+    }
+    var name = riverTrimNameV09163(p.n || "").slice(0, 25);
+    if (!name) return { ok: false, error: "Style code is missing a style name." };
+    var isBw = p.t === "b";
+    var baseKey = isBw ? "riverwalk" : (RIVER_STYLE_BASE_KEYS_V09163.indexOf(p.bk) >= 0 && p.bk !== "none" && p.bk !== "riverwalk" ? p.bk : "grassy");
+    var baseDef = riverCloneStyleEntryV09163(RIVER_BUILTIN_STYLE_DEFAULTS_V09163[baseKey] || RIVER_BUILTIN_STYLE_DEFAULTS_V09163.grassy);
+    baseDef.id = "";
+    baseDef.name = name;
+    baseDef.styleType = isBw ? "boardwalk" : "natural";
+    baseDef.isBuiltIn = false;
+    baseDef.baseKey = baseKey;
+    baseDef.copiedFromId = baseKey;
+    if (isBw) {
+        baseDef.canalWallEdgeId = typeof p.cw === "string" ? p.cw : "";
+        baseDef.pathSurfaceId = typeof p.ps === "string" ? p.ps : "";
+        baseDef.fenceId = typeof p.fn === "string" ? p.fn : "";
+        if (Array.isArray(p.fc) && p.fc.length >= 3) {
+            baseDef.fencePrimaryColour = clamp(Math.round(Number(p.fc[0]) || 0), 0, 31);
+            baseDef.fenceSecondaryColour = clamp(Math.round(Number(p.fc[1]) || 0), 0, 31);
+            baseDef.fenceTertiaryColour = clamp(Math.round(Number(p.fc[2]) || 0), 0, 31);
+        }
+        if (Array.isArray(p.bi)) { baseDef.binId = String(p.bi[0] || ""); baseDef.binFrequency = clamp(Math.round(Number(p.bi[1]) || 5), 1, 10); }
+        if (Array.isArray(p.li)) { baseDef.lightId = String(p.li[0] || ""); baseDef.lightFrequency = clamp(Math.round(Number(p.li[1]) || 4), 1, 10); }
+        if (Array.isArray(p.be)) { baseDef.benchId = String(p.be[0] || ""); baseDef.benchFrequency = clamp(Math.round(Number(p.be[1]) || 5), 1, 10); }
+    } else {
+        baseDef.groundId = typeof p.g === "string" ? p.g : "";
+        baseDef.wallId = typeof p.w === "string" ? p.w : "";
+        baseDef.treeDensity = SCENERY_GROUP_DENSITIES_V09152.indexOf(p.td) >= 0 ? p.td : "medium";
+        baseDef.shrubDensity = SCENERY_GROUP_DENSITIES_V09152.indexOf(p.sd) >= 0 ? p.sd : "low";
+        baseDef.trees = riverUnpackScenerySlotsV09215(p.tr);
+        baseDef.shrubs = riverUnpackScenerySlotsV09215(p.sh);
+    }
+    return { ok: true, style: baseDef };
+}
+
+function stylesTabExportStyleCodeV09215() {
+    var draft = stylesTabGetActiveStyleObjV09191();
+    if (!draft) return;
+    var snap = riverCloneStyleEntryV09163(draft);
+    riverWriteGlobalsIntoStyleV09163(snap, true);
+    var code = riverExportStyleCodeV09215(snap);
+    log('STYLE EXPORTED ("' + snap.name + '"): ' + code);
+    if (typeof ui !== "undefined" && ui && typeof ui.showTextInput === "function") {
+        ui.showTextInput({
+            title: "Export Style Code",
+            description: 'Copy this code (Ctrl+A, Ctrl+C) to share "' + snap.name + '":',
+            initialValue: code,
+            maxLength: Math.max(512, code.length + 16),
+            callback: function () {}
+        });
+    }
+}
+
+function stylesTabOpenImportConfirmDialogV09215(parsedStyle) {
+    if (!parsedStyle || typeof ui === "undefined" || !ui || typeof ui.openWindow !== "function") return;
+    var old = typeof ui.getWindow === "function" ? ui.getWindow(STYLE_IMPORT_WINDOW_CLASS_V09215) : null;
+    if (old) {
+        if (typeof riverClosingPopupSetV09169 !== "undefined") riverClosingPopupSetV09169[STYLE_IMPORT_WINDOW_CLASS_V09215] = true;
+        try { old.close(); } catch (_e) {}
+        if (typeof riverClosingPopupSetV09169 !== "undefined") delete riverClosingPopupSetV09169[STYLE_IMPORT_WINDOW_CLASS_V09215];
+    }
+    var currentName = riverTrimNameV09163(parsedStyle.name || "").slice(0, 25);
+    var typeLabel = riverGetStyleTypeV09191(parsedStyle) === "boardwalk" ? "Boardwalk" : "Natural";
+
+    function evaluateNameState(nameStr) {
+        var clean = riverTrimNameV09163(nameStr).slice(0, 25);
+        if (!clean) {
+            return { clean: "", canCommit: false, isOverwrite: false, target: null, btnText: "Import", msg: "Enter a name (1-25 characters) to import." };
+        }
+        var existing = riverFindStyleByNameV09163(clean);
+        if (existing && existing.isBuiltIn) {
+            return { clean: clean, canCommit: false, isOverwrite: false, target: existing, btnText: "Import", msg: '"' + existing.name + '" is a built-in style. Rename to import.' };
+        }
+        if (existing && !existing.isBuiltIn) {
+            return { clean: clean, canCommit: true, isOverwrite: true, target: existing, btnText: "Overwrite", msg: '"' + existing.name + '" already exists. Rename or click Overwrite.' };
+        }
+        return { clean: clean, canCommit: true, isOverwrite: false, target: null, btnText: "Import", msg: "Ready to import as a new custom style." };
+    }
+
+    var initState = evaluateNameState(currentName);
+    var desc = {
+        classification: STYLE_IMPORT_WINDOW_CLASS_V09215,
+        title: "Import " + typeLabel + " Style",
+        width: 380,
+        height: 138,
+        colours: [9, 9, 9],
+        widgets: [
+            { type: "label", name: "importStyleTypeLabel", x: 14, y: 22, width: 352, height: 14, text: "Style Type: " + typeLabel + "  (edit name below if needed)" },
+            { type: "label", x: 14, y: 44, width: 42, height: 14, text: "Name:" },
+            {
+                type: "textbox", name: "importStyleNameBox", x: 58, y: 42, width: 308, height: 16,
+                text: currentName, maxLength: 25,
+                onChange: function (txt) {
+                    currentName = String(txt || "").slice(0, 25);
+                    var st = evaluateNameState(currentName);
+                    var w = typeof ui.getWindow === "function" ? ui.getWindow(STYLE_IMPORT_WINDOW_CLASS_V09215) : null;
+                    if (w) {
+                        var msgW = w.findWidget("importStyleStatusLabel");
+                        if (msgW) msgW.text = st.msg;
+                        var okW = w.findWidget("importStyleConfirmButton");
+                        if (okW) { okW.text = st.btnText; okW.isDisabled = !st.canCommit; }
+                    }
+                }
+            },
+            { type: "label", name: "importStyleStatusLabel", x: 14, y: 68, width: 352, height: 16, text: initState.msg },
+            {
+                type: "button", name: "importStyleConfirmButton", x: 84, y: 98, width: 100, height: 24,
+                text: initState.btnText, isDisabled: !initState.canCommit,
+                onClick: function () {
+                    var st = evaluateNameState(currentName);
+                    if (!st.canCommit) return;
+                    var savedObj = riverCloneStyleEntryV09163(parsedStyle);
+                    savedObj.name = st.clean;
+                    savedObj.isBuiltIn = false;
+                    if (st.isOverwrite && st.target) {
+                        savedObj.id = st.target.id;
+                        for (var i = 0; i < riverStylesV09163.length; i++) {
+                            if (riverStylesV09163[i].id === st.target.id) {
+                                riverStylesV09163[i] = savedObj;
+                                break;
+                            }
+                        }
+                        log('STYLE IMPORTED (overwrote "' + savedObj.name + '", id=' + savedObj.id + ').');
+                    } else {
+                        savedObj.id = "custom_imp_" + Date.now() + "_" + (++riverStyleImportSeqV09215);
+                        riverStylesV09163.push(savedObj);
+                        log('STYLE IMPORTED (new "' + savedObj.name + '", id=' + savedObj.id + ').');
+                    }
+                    persistStyleCatalogOnlyV09163();
+                    if (typeof riverClosingPopupSetV09169 !== "undefined") riverClosingPopupSetV09169[STYLE_IMPORT_WINDOW_CLASS_V09215] = true;
+                    var w = typeof ui.getWindow === "function" ? ui.getWindow(STYLE_IMPORT_WINDOW_CLASS_V09215) : null;
+                    if (w) w.close();
+                    stylesTabCategoryV09191 = riverGetStyleTypeV09191(savedObj);
+                    stylesTabSelectedIdV09191 = savedObj.id;
+                    stylesTabLoadDraftFromSavedV09191();
+                    stylesTabStatusTextV09191 = (st.isOverwrite ? 'Overwrote "' : 'Imported "') + savedObj.name + '".';
+                    if (typeof riverOnPopupClosedV09169 === "function") riverOnPopupClosedV09169(STYLE_IMPORT_WINDOW_CLASS_V09215);
+                    else refreshWindow();
+                    riverMaybeNotifyMissingStyleObjectsV09163(savedObj, false);
+                }
+            },
+            {
+                type: "button", name: "importStyleCancelButton", x: 196, y: 98, width: 100, height: 24,
+                text: "Cancel",
+                onClick: function () {
+                    if (typeof riverClosingPopupSetV09169 !== "undefined") riverClosingPopupSetV09169[STYLE_IMPORT_WINDOW_CLASS_V09215] = true;
+                    var w = typeof ui.getWindow === "function" ? ui.getWindow(STYLE_IMPORT_WINDOW_CLASS_V09215) : null;
+                    if (w) w.close();
+                    if (typeof riverOnPopupClosedV09169 === "function") riverOnPopupClosedV09169(STYLE_IMPORT_WINDOW_CLASS_V09215);
+                }
+            }
+        ],
+        onClose: function () {
+            if (typeof riverOnPopupClosedV09169 === "function") riverOnPopupClosedV09169(STYLE_IMPORT_WINDOW_CLASS_V09215);
+        }
+    };
+    if (typeof riverWorkflowPlaceV09006 === "function") desc = riverWorkflowPlaceV09006(desc);
+    ui.openWindow(desc);
+    if (typeof riverOnPopupOpenedV09169 === "function") riverOnPopupOpenedV09169(false, STYLE_IMPORT_WINDOW_CLASS_V09215);
+}
+
+function stylesTabImportStyleCodeV09215() {
+    if (typeof ui === "undefined" || !ui || typeof ui.showTextInput !== "function") return;
+    ui.showTextInput({
+        title: "Import Style Code",
+        description: "Paste a Landscape Editor style code (LE1:...) and click OK:",
+        initialValue: "",
+        maxLength: 2048,
+        callback: function (raw) {
+            var res = riverParseStyleCodeV09215(raw);
+            if (!res.ok) {
+                riverNotifyErrorV09145("Invalid Style Code", res.error);
+                return;
+            }
+            stylesTabOpenImportConfirmDialogV09215(res.style);
+        }
+    });
+}
 var RIVER_STYLE_BASE_KEYS_V09163 = ["none", "grassy", "forest", "rocky", "snowy", "riverwalk", "tropical"];
 var RIVER_BUILTIN_STYLE_DEFAULTS_V09163 = {
     none: {
@@ -20351,7 +20667,7 @@ function riverIsShrubOrRockSceneryV09149(obj, shrubGroupSet) {
     if (/\b(statue|fountain|grave|gravestone|tomb|sword|skyscraper|wall|fence|roof|porch|cabana|floor|window|door|sign|arch|pillar|lamp|bench|bin|cabin|building|castle|bridge|gate|banner|flag|cannon|barrel|crate|boat|cart|skull|skeleton|dragon|horse|horseman|elephant|giraffe|unicorn|dolphin|alligator|squirrel|heart|club|diamond|spade|ornament|ornamental|topiary|block|man eating|men turned|mid section|top)\b/.test(text)) {
         return false;
     }
-    if (/\b(bush|bushes|shrub|shrubs|shrubbery|fern|ferns|plant|plants|bulrush|bulrushes|reed|reeds|cattail|cattails|grass|grasses|tuft|flower|flowers|flowerbed|flora|foliage|hedge|hedges|cactus|cacti|succulent|moss|lichen|ivy|vine|vines|bramble|briar|heather|clover|weed|weeds|thicket|undergrowth|agave|aloe|yucca|sedge|kelp|seaweed|lily|lotus|mushroom|fungi|toadstool|logs|stump|driftwood)\b/.test(text)) {
+    if (/\b(bush|bushes|shrub|shrubs|shrubbery|fern|ferns|plant|plants|bulrush|bulrushes|reed|reeds|cattail|cattails|grass|grasses|tuft|flower|flowers|flowerbed|flowerbeds|garden|gardens|planter|planters|blossom|blossoms|rose|roses|tulip|tulips|daisy|daisies|sunflower|sunflowers|lavender|azalea|hydrangea|rockery|flora|foliage|hedge|hedges|cactus|cacti|succulent|moss|lichen|ivy|vine|vines|bramble|briar|heather|clover|weed|weeds|thicket|undergrowth|agave|aloe|yucca|sedge|kelp|seaweed|lily|lotus|mushroom|fungi|toadstool|logs|stump|driftwood)\b/.test(text)) {
         return true;
     }
     var inGroup = !!(shrubGroupSet && shrubGroupSet[id]);
@@ -29050,7 +29366,8 @@ function stylesTabRefreshWindowWidgetsV09191(win, modalLocked) {
 
     var errY = (isBoardwalk ? 326 : 426) + MAIN_TAB_HEADER_SHIFT_V09192;
     var footerY = (isBoardwalk ? 348 : 444) + MAIN_TAB_HEADER_SHIFT_V09192;
-    var bottomY = (isBoardwalk ? 388 : 472) + MAIN_TAB_HEADER_SHIFT_V09192;
+    var shareY = footerY + 26;
+    var bottomY = (isBoardwalk ? 414 : 498) + MAIN_TAB_HEADER_SHIFT_V09192;
     var errLbl = win.findWidget("stylesTabErrorLabel");
     if (errLbl) {
         errLbl.y = errY;
@@ -29070,6 +29387,10 @@ function stylesTabRefreshWindowWidgetsV09191(win, modalLocked) {
     if (saveAsBtn) { saveAsBtn.y = footerY; saveAsBtn.isDisabled = busy; }
     var saveBtn = win.findWidget("stylesTabSaveButton");
     if (saveBtn) { saveBtn.y = footerY; saveBtn.isDisabled = busy || !dirty; }
+    var expBtn = win.findWidget("stylesTabExportButton");
+    if (expBtn) { expBtn.y = shareY; expBtn.isDisabled = busy; }
+    var impBtn = win.findWidget("stylesTabImportButton");
+    if (impBtn) { impBtn.y = shareY; impBtn.isDisabled = busy; }
 
     var autoChk = win.findWidget("stylesTabAutoSaveCheckbox");
     if (autoChk) { autoChk.y = bottomY + 3; autoChk.isChecked = autoSaveSettings; autoChk.isDisabled = modalLocked; }
@@ -29118,7 +29439,8 @@ function buildStylesTabWidgetsV09191() {
     var bwShift = -66;
     var errY = isBoardwalk ? 326 : 426;
     var footerY = isBoardwalk ? 348 : 444;
-    var bottomY = isBoardwalk ? 388 : 472;
+    var shareY = footerY + 26;
+    var bottomY = isBoardwalk ? 414 : 498;
     var dirty = stylesTabIsDraftDirtyV09191();
 
     var widgets = [
@@ -29265,6 +29587,18 @@ function buildStylesTabWidgetsV09191() {
             text: "Save", isDisabled: busy || !dirty,
             tooltip: "Save changes to this style",
             onClick: stylesTabSaveDraftV09191
+        },
+        {
+            type: "button", name: "stylesTabExportButton", x: 12, y: shareY, width: 154, height: 22,
+            text: "Export Style...", isDisabled: busy,
+            tooltip: "Generate a shareable style code (LE1:...) to copy and share",
+            onClick: stylesTabExportStyleCodeV09215
+        },
+        {
+            type: "button", name: "stylesTabImportButton", x: 174, y: shareY, width: 154, height: 22,
+            text: "Import Style...", isDisabled: busy,
+            tooltip: "Paste a shared style code (LE1:...) to import a Natural or Boardwalk style",
+            onClick: stylesTabImportStyleCodeV09215
         },
         {
             type: "checkbox", name: "stylesTabAutoSaveCheckbox", x: 10, y: bottomY + 3, width: 200, height: 15,
