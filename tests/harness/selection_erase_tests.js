@@ -284,28 +284,68 @@ function createHarness(opts) {
     const win = h.ui.getWindow('river-waterfall-builder');
 
     const sp = win.findWidget('eraserSizeSpinner');
-    assert.equal(sp.text, '1x1', 'Default eraser size must be 1x1');
+    const spY = win.findWidget('eraserLengthSpinner');
+    const linkChk = win.findWidget('eraserLinkCheckbox');
+    const shapeDrop = win.findWidget('eraserShapeDropdown');
+    assert.equal(sp.text, '1', 'Default eraser width must be 1');
+    assert.equal(spY.text, '1', 'Default eraser length must be 1');
+    assert.equal(linkChk.isChecked, true, 'Default eraser X/Y must be linked');
+    assert.equal(shapeDrop.selectedIndex, 0, 'Default eraser shape must be Square');
+    // All eraser controls disabled when Erase button is disabled (no river path drawn)
+    assert.equal(win.findWidget('erasePathButton').isDisabled, true);
+    assert.equal(sp.isDisabled, true, 'Eraser X disabled when Erase is disabled');
+    assert.equal(spY.isDisabled, true, 'Eraser Y disabled when Erase is disabled');
+    assert.equal(linkChk.isDisabled, true, 'Eraser Link disabled when Erase is disabled');
+    assert.equal(shapeDrop.isDisabled, true, 'Eraser Shape disabled when Erase is disabled');
     for (let s = 1; s <= 8; s++) {
         const tiles = Array.from(h.ctx.riverGetEraserBrushTilesV09155(20, 20, s));
         assert.equal(tiles.length, s * s, `Brush ${s}x${s} must yield ${s * s} tiles`);
     }
     assert.equal(h.ctx.riverGetEraserBrushTilesV09155(20, 20, 0).length, 1, 'Size < 1 clamps to 1x1');
-    assert.equal(h.ctx.riverGetEraserBrushTilesV09155(20, 20, 99).length, 64, 'Size > 8 clamps to 8x8');
+    assert.equal(h.ctx.riverGetEraserBrushTilesV09155(20, 20, 99).length,
+        h.ctx.riverGetEraserBrushTilesV09155(20, 20, 64).length, 'Size > 64 clamps to 64x64');
+    // Round eraser trims outer corners on 3x3+ (5x5 round = 21 tiles vs 25 square)
+    assert.equal(h.ctx.riverGetEraserBrushTilesV09155(20, 20, 5, 5, 'round').length, 21, '5x5 Round eraser yields 21 tiles');
+    assert.equal(h.ctx.riverGetEraserBrushTilesV09155(20, 20, 5, 3, 'square').length, 15, '5x3 Square eraser yields 15 tiles');
 
     sp.onDecrement();
-    assert.equal(win.findWidget('eraserSizeSpinner').text, '1x1', 'Spinner clamps at 1x1');
+    assert.equal(win.findWidget('eraserSizeSpinner').text, '1', 'Spinner clamps at 1');
     sp.onIncrement();
     sp.onIncrement();
-    assert.equal(win.findWidget('eraserSizeSpinner').text, '3x3', 'Incrementing twice sets 3x3');
-    for (let i = 0; i < 10; i++) sp.onIncrement();
-    assert.equal(win.findWidget('eraserSizeSpinner').text, '8x8', 'Spinner clamps at 8x8');
+    assert.equal(win.findWidget('eraserSizeSpinner').text, '3', 'Incrementing twice sets X=3');
+    assert.equal(win.findWidget('eraserLengthSpinner').text, '3', 'Linked increment also sets Y=3');
+    for (let i = 0; i < 70; i++) sp.onIncrement();
+    assert.equal(win.findWidget('eraserSizeSpinner').text, '64', 'Spinner clamps at 64');
+    assert.equal(win.findWidget('eraserLengthSpinner').text, '64', 'Linked Y clamps at 64');
     sp.onDecrement();
-    assert.equal(win.findWidget('eraserSizeSpinner').text, '7x7');
+    assert.equal(win.findWidget('eraserSizeSpinner').text, '63');
+    assert.equal(win.findWidget('eraserLengthSpinner').text, '63');
+
+    // Unlink, change Y to 60, re-link (retains 63x60), then test hard-stop at 64 (63x60 -> 64x61 -> stops at 64x61)
+    linkChk.onChange(false);
+    win.findWidget('eraserLengthSpinner').onDecrement();
+    win.findWidget('eraserLengthSpinner').onDecrement();
+    win.findWidget('eraserLengthSpinner').onDecrement();
+    assert.equal(win.findWidget('eraserSizeSpinner').text, '63');
+    assert.equal(win.findWidget('eraserLengthSpinner').text, '60');
+    win.findWidget('eraserLinkCheckbox').onChange(true);
+    assert.equal(win.findWidget('eraserSizeSpinner').text, '63', 'Re-linking retains X=63');
+    assert.equal(win.findWidget('eraserLengthSpinner').text, '60', 'Re-linking retains Y=60');
+    win.findWidget('eraserSizeSpinner').onIncrement();
+    assert.equal(win.findWidget('eraserSizeSpinner').text, '64', 'Linked +1 shifts 63x60 -> 64x61');
+    assert.equal(win.findWidget('eraserLengthSpinner').text, '61');
+    win.findWidget('eraserSizeSpinner').onIncrement();
+    assert.equal(win.findWidget('eraserSizeSpinner').text, '64', 'Both stop once max hits 64');
+    assert.equal(win.findWidget('eraserLengthSpinner').text, '61', 'Y stops too when X hits 64');
+    win.findWidget('eraserShapeDropdown').onChange(1); // Round
 
     const h2 = createHarness({ sharedStore });
     h2.menuItems['Landscape Editor']();
-    assert.equal(h2.ui.getWindow('river-waterfall-builder').findWidget('eraserSizeSpinner').text, '7x7',
-        'Auto-saved eraserSize must persist across sessions');
+    const w2 = h2.ui.getWindow('river-waterfall-builder');
+    assert.equal(w2.findWidget('eraserSizeSpinner').text, '64', 'Auto-saved eraserSize must persist across sessions');
+    assert.equal(w2.findWidget('eraserLengthSpinner').text, '61', 'Auto-saved eraserLength must persist across sessions');
+    assert.equal(w2.findWidget('eraserLinkCheckbox').isChecked, true, 'Auto-saved eraserLinked must persist');
+    assert.equal(w2.findWidget('eraserShapeDropdown').selectedIndex, 1, 'Auto-saved eraserShape Round must persist');
 }
 
 // 2. Continue drawing on Select River Path, riverbed-only live view during Erase, mutual exclusion & close cleanup
@@ -384,7 +424,7 @@ function createHarness(opts) {
     // Set brush to 3x3 and erase riverbed around (20, 20)
     win.findWidget('eraserSizeSpinner').onIncrement();
     win.findWidget('eraserSizeSpinner').onIncrement();
-    assert.equal(win.findWidget('eraserSizeSpinner').text, '3x3');
+    assert.equal(win.findWidget('eraserSizeSpinner').text, '3');
     h.eraseStroke([[20, 20]]);
     // Riverbed occupies y=20..21; 3x3 centered at (20,20) covers y=19..21, so 6 riverbed tiles (x=19..21, y=20..21) are erased
     assert.equal(h.ctx.riverErasedTileCountV09155, 6, '3x3 erase over 2-wide riverbed records 6 riverbed tiles');
@@ -423,7 +463,7 @@ function createHarness(opts) {
 
     h.drawStroke([[15, 24], [30, 24]]);
     for (let i = 0; i < 7; i++) win.findWidget('eraserSizeSpinner').onIncrement();
-    assert.equal(win.findWidget('eraserSizeSpinner').text, '8x8');
+    assert.equal(win.findWidget('eraserSizeSpinner').text, '8');
     // Erase downstream tail (x=27..30) while staying in Erase view, then exit Erase to verify re-wrap
     h.eraseStroke([[30, 24]], true);
     const eraseBed = h.selectedKeySet();
@@ -512,7 +552,7 @@ function createHarness(opts) {
     // Use 3x3 brush to shorten the x=18..24 portion of the left arm down to x=25
     win.findWidget('eraserSizeSpinner').onIncrement();
     win.findWidget('eraserSizeSpinner').onIncrement();
-    assert.equal(win.findWidget('eraserSizeSpinner').text, '3x3');
+    assert.equal(win.findWidget('eraserSizeSpinner').text, '3');
     h.eraseStroke([[18, 30], [23, 30]]);
 
     // Build River -> Boardwalk Wizard opens -> Add All

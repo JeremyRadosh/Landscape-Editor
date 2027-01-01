@@ -1526,4 +1526,81 @@ function createHarness(opts) {
     }
 }
 
-console.log('PASS: Terraforming tab (v0.9200) Smooth/Done scope, overlapped mound flattening, divots, zone controls, and softened Edge verified');
+// 19. Linked/unlinked X & Y brush sizing (with offset-preserving hard-stop at 1/64) and Round/Square brush shape (v0.9213)
+{
+    const h = createHarness();
+    h.win.tabIndex = 1;
+
+    // Default: linked, Square, 3x3
+    assert.equal(h.win.findWidget('tfLinkBrushCheckbox').isChecked, true, 'Terrain brush starts linked');
+    assert.equal(h.win.findWidget('tfBrushShapeDropdown').selectedIndex, 0, 'Terrain brush starts Square');
+    assert.equal(h.win.findWidget('tfWidthSpinner').text, '3');
+    assert.equal(h.win.findWidget('tfLengthSpinner').text, '3');
+
+    // Linked increment moves both X and Y
+    h.win.findWidget('tfWidthSpinner').onIncrement();
+    assert.equal(h.win.findWidget('tfWidthSpinner').text, '4');
+    assert.equal(h.win.findWidget('tfLengthSpinner').text, '4');
+
+    // Unlink, adjust X to 7 (7x4), re-link -> retains 7x4 (does NOT snap to 7x7)
+    h.win.findWidget('tfLinkBrushCheckbox').onChange(false);
+    h.win.findWidget('tfWidthSpinner').onIncrement(); // 5
+    h.win.findWidget('tfWidthSpinner').onIncrement(); // 6
+    h.win.findWidget('tfWidthSpinner').onIncrement(); // 7
+    assert.equal(h.win.findWidget('tfWidthSpinner').text, '7');
+    assert.equal(h.win.findWidget('tfLengthSpinner').text, '4');
+    h.win.findWidget('tfLinkBrushCheckbox').onChange(true);
+    assert.equal(h.win.findWidget('tfWidthSpinner').text, '7', 'Re-linking retains X=7');
+    assert.equal(h.win.findWidget('tfLengthSpinner').text, '4', 'Re-linking retains Y=4');
+
+    // Linked decrement stops BOTH once the smaller dimension hits 1 (7x4 -> 6x3 -> 5x2 -> 4x1 -> stays 4x1)
+    h.win.findWidget('tfWidthSpinner').onDecrement();
+    h.win.findWidget('tfWidthSpinner').onDecrement();
+    h.win.findWidget('tfWidthSpinner').onDecrement();
+    assert.equal(h.win.findWidget('tfWidthSpinner').text, '4');
+    assert.equal(h.win.findWidget('tfLengthSpinner').text, '1');
+    h.win.findWidget('tfWidthSpinner').onDecrement();
+    assert.equal(h.win.findWidget('tfWidthSpinner').text, '4', 'X stops moving when linked Y hits 1');
+    assert.equal(h.win.findWidget('tfLengthSpinner').text, '1', 'Y stays at 1');
+
+    // Switch to 5x5 Round brush -> selects 21 tiles (4 outer corners trimmed) and live hover uses tile list
+    h.win.findWidget('tfLinkBrushCheckbox').onChange(false);
+    h.win.findWidget('tfWidthSpinner').onIncrement(); // 5
+    for (let i = 0; i < 4; i++) h.win.findWidget('tfLengthSpinner').onIncrement(); // 5
+    h.win.findWidget('tfLinkBrushCheckbox').onChange(true);
+    h.win.findWidget('tfBrushShapeDropdown').onChange(1); // Round
+    assert.equal(h.win.findWidget('tfBrushShapeDropdown').selectedIndex, 1, 'Terrain brush switches to Round');
+
+    h.win.findWidget('tfSelectLandButton').onClick();
+    const sel = h.getTool();
+    sel.onMove({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    assert.equal(h.ctx.ui.tileSelection.range, null, 'Round hover preview clears rectangular range');
+    assert.equal(h.ctx.ui.tileSelection.tiles.length, 21, '5x5 Round hover preview shows 21 rounded tiles');
+    sel.onDown({ isDown: true, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    sel.onUp({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    assert.equal(h.ctx.tfSelectedTileListV09175.length, 21, '5x5 Round selection stamps 21 tiles');
+
+    // Erase mode hover preview shows live Round eraser shape (XOR cutout inside selection, outline outside)
+    h.win.findWidget('tfEraseLandButton').onClick();
+    const er = h.getTool();
+    er.onMove({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    assert.equal(h.ctx.ui.tileSelection.tiles.length, 0, 'Hovering 5x5 Round eraser directly over identical 5x5 Round selection carves live cutout');
+    er.onMove({ isDown: false, mapCoords: { x: 32 * 32, y: 32 * 32 } });
+    assert.equal(h.ctx.ui.tileSelection.tiles.length, 42, 'Hovering 5x5 Round eraser outside selection shows both 21 selected + 21 eraser shape tiles');
+    // Holding mouse down and dragging the eraser keeps the 21-tile Round eraser shape visible under cursor
+    er.onDown({ isDown: true, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    assert.equal(h.ctx.tfSelectedTileListV09175.length, 0, 'Erasing directly over selection removes all 21 tiles');
+    assert.equal(h.ctx.ui.tileSelection.tiles.length, 21, 'Holding mouse down in Erase mode keeps the 21-tile Round eraser highlight visible');
+    er.onMove({ isDown: true, mapCoords: { x: 22 * 32, y: 22 * 32 } });
+    assert.equal(h.ctx.ui.tileSelection.tiles.length, 21, 'Dragging in Erase mode keeps the 21-tile Round eraser highlight visible');
+    er.onUp({ isDown: false, mapCoords: { x: 22 * 32, y: 22 * 32 } });
+    assert.equal(h.ctx.buildUserSettingsPayload().tfBrushShape, 'round', 'tfBrushShape persisted in settings');
+    assert.equal(h.ctx.buildUserSettingsPayload().tfBrushLinked, true, 'tfBrushLinked persisted in settings');
+
+    // Scenery tab keeps independent Link + Shape state
+    h.win.tabIndex = 2;
+    assert.equal(h.win.findWidget('spLinkBrushCheckbox').isChecked, true, 'Scenery brush starts linked independently');
+    assert.equal(h.win.findWidget('spBrushShapeDropdown').selectedIndex, 0, 'Scenery brush stays Square independently');
+}
+
+console.log('PASS: Terraforming tab (v0.9213) Smooth/Done scope, overlapped mound flattening, divots, zone controls, softened Edge, linked X/Y brush, and Round shape verified');
