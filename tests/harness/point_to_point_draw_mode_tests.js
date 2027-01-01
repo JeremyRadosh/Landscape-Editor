@@ -139,7 +139,7 @@ const sharedStore = {};
     const win = h.ui.getWindow('river-waterfall-builder');
     const dd = win.findWidget('drawModeDropdown');
     assert(dd, 'drawModeDropdown must exist in Build Waterway');
-    assert.deepEqual(Array.from(dd.items), ['Freehand Drag', 'Point-to-Point']);
+    assert.deepEqual(Array.from(dd.items), ['Freehand Drag', 'Point-to-Point', 'Fill Basin']);
     assert.equal(dd.selectedIndex, 0, 'Default Draw Mode must be Freehand Drag');
 
     // Switch to Riverwalk (alphabetical index 3) -> Draw Mode remains visible
@@ -334,4 +334,74 @@ const sharedStore = {};
     assert.equal(bedOff.length, expectedArea, 'Freehand Straighten=Off Boardwalk must also keep square right-angle corners');
 }
 
-console.log('PASS: point_to_point_draw_mode_tests (all 6 suites passed)');
+// 7. Fill Basin Mode (v0.9220): UI disable/rename, spill-point rejection, enclosed basin level range, Fill Basin & Undo
+{
+    const h = createHarness(40, 40, {});
+    h.menuItems['Landscape Editor']();
+    const win = h.ui.getWindow('river-waterfall-builder');
+    win.findWidget('drawModeDropdown').onChange(2); // Fill Basin
+    assert.equal(h.ctx.riverDrawModeV09160, 'basin');
+    assert.equal(win.findWidget('selectPathButton').text, 'Pick Basin');
+    assert.equal(win.findWidget('generateButton').text, 'Fill Basin');
+    assert.equal(win.findWidget('riverWidthSpinner').isDisabled, true, 'Bed Width disabled in Fill Basin');
+    assert.equal(win.findWidget('riverDepthSpinner').isDisabled, true, 'Depth disabled in Fill Basin');
+    assert.equal(win.findWidget('waterfallNaturalizeDropdown').isDisabled, true, 'Waterfall Settings disabled in Fill Basin');
+    assert.equal(win.findWidget('generateButton').isDisabled, true, 'Fill Basin disabled until a basin is picked');
+
+    // Flat map (no rim) -> Pick Basin rejects cleanly with red alert dialog
+    const flatRes = h.ctx.basinAnalyzeAtTileV09220(20, 20);
+    assert.equal(flatRes.ok, false, 'Unenclosed flat map must be rejected');
+
+    // Carve an enclosed 5x5 depression at (18..22, 18..22): floor baseHeight=10 (Lvl 5), rim at 14 (Lvl 7)
+    for (let y = 18; y <= 22; y++) {
+        for (let x = 18; x <= 22; x++) {
+            const s = h.ctx.map.getTile(x, y).getElement(0);
+            s.baseHeight = 10;
+            s.clearanceHeight = 10;
+            s.slope = 0;
+        }
+    }
+    win.findWidget('selectPathButton').onClick(); // activate Pick Basin
+    const pickTool = h.getActiveTool();
+    pickTool.onDown({ isDown: true, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    assert(h.ctx.basinSelectionV09220 && h.ctx.basinSelectionV09220.ok, 'Enclosed 5x5 basin must be detected');
+    assert.equal(h.ctx.basinSelectionV09220.minLevel, 6, 'Min enclosed level is 6 (1 above floor 5)');
+    assert.equal(h.ctx.basinSelectionV09220.maxLevel, 8, 'Max enclosed level is 8 (rim at baseHeight 16 = Lvl 8)');
+    assert.equal(win.findWidget('generateButton').isDisabled, false, 'Fill Basin button enabled after valid pick');
+
+    // Step Water Level down to 7, then back up to 8
+    win.findWidget('waterLevelSpinner').onDecrement();
+    assert.equal(h.ctx.basinSelectionV09220.selectedLevel, 7, 'Water Level spinner lowers basin level to 7');
+    win.findWidget('waterLevelSpinner').onIncrement();
+    assert.equal(h.ctx.basinSelectionV09220.selectedLevel, 8, 'Water Level spinner raises basin level to 8');
+
+    // Execute Fill Basin -> floods all 25 tiles to Z=128 (Lvl 8) and enables Undo (with "Undo Basin" confirmation)
+    win.findWidget('generateButton').onClick();
+    assert.equal(h.ctx.map.getTile(20, 20).getElement(0).waterHeight, 128, 'Basin center flooded to Z=128');
+    assert.equal(h.ctx.map.getTile(17, 20).getElement(0).waterHeight, 0, 'Outside rim stays dry');
+    assert.equal(win.findWidget('undoRiverButton').isDisabled, false, 'Undo button enabled after Fill Basin');
+    win.findWidget('undoRiverButton').onClick();
+    const confirmWin = h.ui.getWindow('rwb-confirm-dialog');
+    assert(confirmWin, 'Undo after Fill Basin opens confirmation dialog');
+    assert.equal(confirmWin.title, 'Undo Basin', 'Confirmation dialog title must say Undo Basin');
+    assert.equal(confirmWin.findWidget('confirmYesButton').text, 'Undo Basin', 'Confirmation button must say Undo Basin');
+    confirmWin.findWidget('confirmYesButton').onClick();
+    assert.equal(h.ctx.map.getTile(20, 20).getElement(0).waterHeight, 0, 'Undo Basin restores dry basin floor');
+
+    // Clicking a higher bank tile (baseHeight=14, Lvl 7) inside a deeper stepped basin (floor=10, Lvl 5) still finds full range 6..8
+    h.ctx.map.getTile(18, 18).getElement(0).baseHeight = 14;
+    const bankPick = h.ctx.basinAnalyzeAtTileV09220(18, 18);
+    assert.equal(bankPick.ok, true, 'Picking higher bank tile inside basin succeeds');
+    assert.equal(bankPick.minLevel, 6, 'Backfills lower levels down to deepest floor (Lvl 6)');
+    assert.equal(bankPick.maxLevel, 8, 'Preserves full rim height (Lvl 8)');
+
+    // 8-neighbor Riverwalk edge collection fills outer diagonal corners so paths connect continuously
+    const cur8 = bankPick.levels[8];
+    const edge4Keys = new Set(h.ctx.basinCollectEdgeTilesV09220(cur8.tiles, cur8.tileSet, 1, false).map(t => t.key));
+    const edge8Keys = new Set(h.ctx.basinCollectEdgeTilesV09220(cur8.tiles, cur8.tileSet, 1, true).map(t => t.key));
+    assert.equal(edge4Keys.has('17,17'), false, '4-neighbor Natural edge omits outer diagonal corner');
+    assert.equal(edge8Keys.has('17,17'), true, '8-neighbor Riverwalk edge includes outer diagonal corner (17,17)');
+    assert.equal(edge8Keys.has('23,23'), true, '8-neighbor Riverwalk edge includes outer diagonal corner (23,23)');
+}
+
+console.log('PASS: point_to_point_draw_mode_tests (all 7 suites including Fill Basin passed)');

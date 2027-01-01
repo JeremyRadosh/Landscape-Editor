@@ -302,7 +302,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     assert.equal(win.title, 'Landscape Editor - Water Features');
     assert.equal(win.findWidget('riverTabTitleLabel').text, 'Water Features');
     assert.equal(win.findWidget('statusLabel'), null, 'Cramped statusLabel line must be removed from main window');
-    assert.deepEqual(Array.from(win.findWidget('riverBankTypeDropdown').items), ['Natural', 'Boardwalk']);
+    assert.deepEqual(Array.from(win.findWidget('riverBankTypeDropdown').items), ['Natural', 'Riverwalk']);
     assert.equal(win.findWidget('riverBankTypeDropdown').selectedIndex, 0, 'Bank defaults to Natural');
     assert.deepEqual(Array.from(win.findWidget('landscapingTypeDropdown').items),
         ['-none-', 'Forest', 'Grassy', 'Rocky Shore', 'Snowy Peak', 'Tropical Beach']);
@@ -322,7 +322,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
 
     // Four flat 1-level groupboxes on River tab
     const groups = win.widgets.filter(w => w.type === 'groupbox');
-    assert.deepEqual(groups.map(g => g.text), ['Dimensions', 'Bank & Style', 'Waterfall Settings', 'Build Waterway']);
+    assert.deepEqual(groups.map(g => g.text), ['Selection', 'Dimensions', 'Bank & Style', 'Waterfall Settings']);
     assert.equal(win.findWidget('totalWidthLabel').y, win.findWidget('landscapingTotalLabel').y,
         'Footprint and With edge summaries must sit together on the same row in Dimensions');
     for (let i = 1; i < groups.length; i++) {
@@ -364,7 +364,7 @@ function openStylesTabForStyle(win, categoryName, styleName) {
     const genBtn = win.findWidget('generateButton');
     const undoRiverBtn = win.findWidget('undoRiverButton');
     assert(genBtn && genBtn.type === 'button' && genBtn.text === 'Build River', 'Build River button expected');
-    assert(undoRiverBtn && undoRiverBtn.type === 'button' && undoRiverBtn.text === 'Undo River', 'Undo River button expected');
+    assert(undoRiverBtn && undoRiverBtn.type === 'button' && undoRiverBtn.text === 'Undo', 'Undo button expected');
     assert.equal(undoRiverBtn.isDisabled, true, 'Undo River must be disabled until a river has been built');
     const natDropdown = win.findWidget('waterfallNaturalizeDropdown');
     assert(natDropdown && natDropdown.type === 'dropdown', 'Waterfall Settings must include Naturalize dropdown');
