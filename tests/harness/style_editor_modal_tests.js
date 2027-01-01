@@ -189,7 +189,7 @@ function createHarness(opts) {
     h.menuItems['Landscape Editor']();
     const win = h.ui.getWindow('river-waterfall-builder');
     assert.equal(win.height, 490);
-    assert.deepEqual(Array.from(win.findWidget('riverBankTypeDropdown').items), ['Natural', 'Boardwalk']);
+    assert.deepEqual(Array.from(win.findWidget('riverBankTypeDropdown').items), ['Natural', 'Riverwalk']);
     assert.equal(win.findWidget('riverBankTypeDropdown').selectedIndex, 0, 'Legacy rocky_shore maps to Natural bank');
     assert.deepEqual(Array.from(win.findWidget('landscapingTypeDropdown').items),
         ['-none-', 'Forest', 'Grassy', 'Rocky Shore', 'Snowy Peak', 'Tropical Beach']);
