@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9218 (Terrain: prompt to apply unapplied zone scenery before Clear or leaving Terrain tab).
+// Landscape Editor — experimental v0.9219 (Terrain: dedicated Finish & Apply Scenery button row and clear unapplied-scenery prompt text).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9218";
+var PLUGIN_VERSION = "0.9219";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -126,8 +126,8 @@ var SP_SCENERY_OVERWRITE_WINDOW_CLASS_V09191 = "rwb-sp-scenery-overwrite";
 var MAIN_WINDOW_WIDTH = 340;
 var MAIN_TAB_HEADER_SHIFT_V09192 = 16;
 var MAIN_WINDOW_RIVER_HEIGHT = 474 + MAIN_TAB_HEADER_SHIFT_V09192;
-var MAIN_WINDOW_TERRAFORM_HEIGHT_V09175 = 457 + MAIN_TAB_HEADER_SHIFT_V09192;
-var MAIN_WINDOW_TERRAFORM_SINGLE_HEIGHT_V09185 = 415 + MAIN_TAB_HEADER_SHIFT_V09192;
+var MAIN_WINDOW_TERRAFORM_HEIGHT_V09175 = 485 + MAIN_TAB_HEADER_SHIFT_V09192;
+var MAIN_WINDOW_TERRAFORM_SINGLE_HEIGHT_V09185 = 443 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_SCENERY_HEIGHT_V09191 = 360 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_STYLES_NATURAL_HEIGHT_V09191 = 524 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_STYLES_BOARDWALK_HEIGHT_V09191 = 448 + MAIN_TAB_HEADER_SHIFT_V09192;
@@ -25682,8 +25682,8 @@ function tfOpenUnappliedSceneryPromptV09218(trigger) {
         if (typeof riverOnPopupClosedV09169 === "function") riverOnPopupClosedV09169(TF_UNAPPLIED_SCENERY_WINDOW_CLASS_V09218);
     };
     var widgets = [
-        { type: "label", x: 14, y: 24, width: 362, height: 16, text: "You sculpted terrain with Zones & Styles enabled," },
-        { type: "label", x: 14, y: 42, width: 362, height: 16, text: "but haven't applied scenery yet. Apply scenery now?" }
+        { type: "label", x: 14, y: 24, width: 362, height: 16, text: "You haven't clicked 'Finish & Apply Scenery' yet" },
+        { type: "label", x: 14, y: 42, width: 362, height: 16, text: "to place your Zones & Styles scenery. Apply now?" }
     ];
     if (isClear) {
         widgets.push({
@@ -27508,9 +27508,9 @@ function tfGetLowestActiveUpperThresholdV09189() {
 }
 
 function tfGetMainTerraformTabHeightV09189() {
-    if (!tfZonesMasterEnabledV09189) return 401 + MAIN_TAB_HEADER_SHIFT_V09192;
-    if (!tfElevationBandsEnabledV09185) return 415 + MAIN_TAB_HEADER_SHIFT_V09192;
-    return 401 + MAIN_TAB_HEADER_SHIFT_V09192 + tfCountActiveBandsV09189() * 14;
+    if (!tfZonesMasterEnabledV09189) return 429 + MAIN_TAB_HEADER_SHIFT_V09192;
+    if (!tfElevationBandsEnabledV09185) return 443 + MAIN_TAB_HEADER_SHIFT_V09192;
+    return 429 + MAIN_TAB_HEADER_SHIFT_V09192 + tfCountActiveBandsV09189() * 14;
 }
 
 function tfToggleZonesMasterV09189(checked) {
@@ -28015,7 +28015,8 @@ function tfRefreshWindowWidgetsV09175(win, modalLocked) {
     }
     var doneBtn = win.findWidget("tfDoneButton");
     if (doneBtn) {
-        doneBtn.y = sculptY + 17;
+        doneBtn.y = sculptY + 45;
+        doneBtn.text = tfZonesMasterEnabledV09189 ? "Finish & Apply Scenery" : "Done";
         doneBtn.isDisabled = modalLocked || tfSelectedTileListV09175.length === 0 || tfWorkingBusyV09175;
     }
     var undoBuildBtn = win.findWidget("tfUndoBuildButton");
@@ -28025,11 +28026,11 @@ function tfRefreshWindowWidgetsV09175(win, modalLocked) {
     }
     var stLbl = win.findWidget("tfStatusLabel");
     if (stLbl) {
-        stLbl.y = sculptY + 48;
+        stLbl.y = sculptY + 76;
         stLbl.text = tfStatusTextV09175;
     }
     if (activeTab === "terraform") {
-        var bottomY = sculptY + 80;
+        var bottomY = sculptY + 108;
         var autoChk = win.findWidget("autoSaveSettingsCheckbox");
         if (autoChk) autoChk.y = bottomY + 3;
         var saveNowBtn = win.findWidget("saveUserSettingsButton");
@@ -28052,7 +28053,7 @@ function buildTerraformTabWidgetsV09175() {
     var activeCount = tfCountActiveBandsV09189();
     var summaryH = !masterOn ? 40 : (bandsOn ? (40 + activeCount * 14) : 54);
     var sculptY = 247 + summaryH + 6;
-    var bottomY = sculptY + 80;
+    var bottomY = sculptY + 108;
     var zoneSummaryWidgets = [
         { type: "label", name: "tfMainZoneHdrZone", x: 16, y: 264, width: 34, height: 14, text: "ZONE", isVisible: showBandRows, isDisabled: modalLocked },
         { type: "label", name: "tfMainZoneHdrLvl", x: 52, y: 264, width: 38, height: 14, text: "LVL", isVisible: showBandRows, isDisabled: modalLocked },
@@ -28270,35 +28271,35 @@ function buildTerraformTabWidgetsV09175() {
     ].concat(zoneSummaryWidgets).concat([
 
         // Group 3: Sculpt Terrain
-        { type: "groupbox", name: "tfSculptGroupBox", x: 8, y: sculptY, width: 324, height: 74, text: "Sculpt Terrain" },
+        { type: "groupbox", name: "tfSculptGroupBox", x: 8, y: sculptY, width: 324, height: 102, text: "Sculpt Terrain" },
         {
-            type: "button", name: "tfChangeElevationButton", x: 16, y: sculptY + 17, width: 120, height: 24,
+            type: "button", name: "tfChangeElevationButton", x: 16, y: sculptY + 17, width: 136, height: 24,
             text: "Change Elevation", isPressed: tfIsElevatingV09175,
             isDisabled: modalLocked || tfSelectedTileListV09175.length === 0,
             tooltip: "Activate, then click and drag mouse straight up or down to raise/lower land",
             onClick: tfStartElevateToolV09175
         },
         {
-            type: "button", name: "tfSmoothButton", x: 140, y: sculptY + 17, width: 62, height: 24,
+            type: "button", name: "tfSmoothButton", x: 158, y: sculptY + 17, width: 82, height: 24,
             text: "Smooth",
             isDisabled: modalLocked || tfSelectedTileListV09175.length === 0 || tfWorkingBusyV09175,
             tooltip: "Smooth the selected peak and entire surrounding hillside (click again for softer slopes)",
             onClick: tfSmoothTerrainV09186
         },
         {
-            type: "button", name: "tfDoneButton", x: 206, y: sculptY + 17, width: 58, height: 24,
-            text: "Done",
-            isDisabled: modalLocked || tfSelectedTileListV09175.length === 0 || tfWorkingBusyV09175,
-            tooltip: "Finish sculpting, place configured scenery (if Zones & Styles enabled), and clear selection",
-            onClick: tfDoneSculptV09177
-        },
-        {
-            type: "button", name: "tfUndoBuildButton", x: 268, y: sculptY + 17, width: 56, height: 24,
+            type: "button", name: "tfUndoBuildButton", x: 246, y: sculptY + 17, width: 78, height: 24,
             text: "Undo", isDisabled: modalLocked || tfUndoStackV09175.length === 0 || tfWorkingBusyV09175,
             tooltip: "Revert the last scenery placement or elevation sculpt",
             onClick: tfUndoLastBuildV09175
         },
-        { type: "label", name: "tfStatusLabel", x: 16, y: sculptY + 48, width: 308, height: 18, text: tfStatusTextV09175 },
+        {
+            type: "button", name: "tfDoneButton", x: 16, y: sculptY + 45, width: 308, height: 24,
+            text: masterOn ? "Finish & Apply Scenery" : "Done",
+            isDisabled: modalLocked || tfSelectedTileListV09175.length === 0 || tfWorkingBusyV09175,
+            tooltip: "Finish sculpting, place configured scenery (if Zones & Styles enabled), and clear selection",
+            onClick: tfDoneSculptV09177
+        },
+        { type: "label", name: "tfStatusLabel", x: 16, y: sculptY + 76, width: 308, height: 18, text: tfStatusTextV09175 },
 
         // Bottom settings persistence row (Terraforming tab)
         {
