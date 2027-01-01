@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9212 (Trim protruding upper-approach ear tiles on lower-shore single-drop waterfalls when lower mouth is narrower than upper corridor — TC24).
+// Landscape Editor — experimental v0.9213 (Linked/unlinked X & Y brush sizes with offset-preserving boundary stop and Square/Round brush shapes across Terrain, Scenery, and Water Features Eraser).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9212";
+var PLUGIN_VERSION = "0.9213";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -123,7 +123,7 @@ var SP_ERASE_TOOL_ID_V09191 = "river-waterfall-builder-sp-erase";
 var SP_SCENERY_OVERWRITE_WINDOW_CLASS_V09191 = "rwb-sp-scenery-overwrite";
 var MAIN_WINDOW_WIDTH = 340;
 var MAIN_TAB_HEADER_SHIFT_V09192 = 16;
-var MAIN_WINDOW_RIVER_HEIGHT = 452 + MAIN_TAB_HEADER_SHIFT_V09192;
+var MAIN_WINDOW_RIVER_HEIGHT = 474 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_TERRAFORM_HEIGHT_V09175 = 457 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_TERRAFORM_SINGLE_HEIGHT_V09185 = 415 + MAIN_TAB_HEADER_SHIFT_V09192;
 var MAIN_WINDOW_SCENERY_HEIGHT_V09191 = 360 + MAIN_TAB_HEADER_SHIFT_V09192;
@@ -417,8 +417,121 @@ var riverPoints = [];
 var riverStrokeStarts = [];
 var riverStrokeActiveStart = -1;
 var RIVER_ERASER_MIN_SIZE_V09155 = 1;
-var RIVER_ERASER_MAX_SIZE_V09155 = 8;
+var RIVER_ERASER_MAX_SIZE_V09155 = 64;
+var BRUSH_SHAPES_V09213 = ["square", "round"];
+var BRUSH_SHAPE_LABELS_V09213 = ["Square", "Round"];
 var riverEraserSizeV09155 = 1;
+var riverEraserLengthV09213 = 1;
+var riverEraserLinkedV09213 = true;
+var riverEraserShapeV09213 = "square";
+
+function riverStepLinkedBrushV09213(w, l, axis, delta, linked, minSize, maxSize) {
+    if (!delta) return { width: w, length: l, changed: false };
+    if (linked) {
+        var nextW = w + delta;
+        var nextL = l + delta;
+        if (nextW < minSize || nextL < minSize || nextW > maxSize || nextL > maxSize) {
+            return { width: w, length: l, changed: false };
+        }
+        return { width: nextW, length: nextL, changed: true };
+    }
+    if (axis === "width") {
+        var cw = clamp(w + delta, minSize, maxSize);
+        return { width: cw, length: l, changed: cw !== w };
+    }
+    var cl = clamp(l + delta, minSize, maxSize);
+    return { width: w, length: cl, changed: cl !== l };
+}
+
+function riverBrushTileInsideShapeV09213(tx, ty, bounds, shape) {
+    if (shape !== "round") return true;
+    var w = bounds.x1 - bounds.x0 + 1;
+    var h = bounds.y1 - bounds.y0 + 1;
+    if (w <= 2 || h <= 2) return true;
+    var cx = (bounds.x0 + bounds.x1) * 0.5;
+    var cy = (bounds.y0 + bounds.y1) * 0.5;
+    var rx = Math.max(0.5, w * 0.5 - 0.1);
+    var ry = Math.max(0.5, h * 0.5 - 0.1);
+    var nx = (tx - cx) / rx;
+    var ny = (ty - cy) / ry;
+    return (nx * nx + ny * ny) <= 1.0;
+}
+
+function riverApplyBrushHoverPreviewV09213(cx, cy, w, l, shape, lastHoverKey, baseTileMap, mode) {
+    var hb = tfGetBrushBoundsV09175(cx, cy, w, l);
+    if (hb.x0 > hb.x1 || hb.y0 > hb.y1) return lastHoverKey;
+    var useShape = (shape === "round") ? "round" : "square";
+    var useMode = (mode === "erase") ? "erase" : "select";
+    var baseKeys = baseTileMap ? Object.keys(baseTileMap) : [];
+    var hKey = hb.x0 + "," + hb.y0 + "," + hb.x1 + "," + hb.y1 + "," + useShape + "," + useMode + "," + baseKeys.length;
+    if (hKey === lastHoverKey) return lastHoverKey;
+    try {
+        if (baseKeys.length === 0) {
+            if (useShape === "round") {
+                var rCoords = [];
+                for (var ry = hb.y0; ry <= hb.y1; ry++) {
+                    for (var rx = hb.x0; rx <= hb.x1; rx++) {
+                        if (riverBrushTileInsideShapeV09213(rx, ry, hb, "round")) {
+                            rCoords.push({ x: rx * TILE_SIZE, y: ry * TILE_SIZE });
+                        }
+                    }
+                }
+                ui.tileSelection.range = null;
+                ui.tileSelection.tiles = rCoords;
+            } else {
+                if (lastHoverKey === "" || lastHoverKey.indexOf(",round") >= 0) ui.tileSelection.tiles = [];
+                ui.tileSelection.range = {
+                    leftTop: { x: hb.x0 * TILE_SIZE, y: hb.y0 * TILE_SIZE },
+                    rightBottom: { x: hb.x1 * TILE_SIZE, y: hb.y1 * TILE_SIZE }
+                };
+            }
+            return hKey;
+        }
+        var brushMap = {};
+        var brushList = [];
+        for (var ty = hb.y0; ty <= hb.y1; ty++) {
+            for (var tx = hb.x0; tx <= hb.x1; tx++) {
+                if (useShape === "round" && !riverBrushTileInsideShapeV09213(tx, ty, hb, "round")) continue;
+                var bk = tx + "," + ty;
+                brushMap[bk] = true;
+                brushList.push({ x: tx, y: ty, key: bk });
+            }
+        }
+        var out = [];
+        var i;
+        if (useMode === "erase") {
+            // XOR: keep non-erased selection visible, carve live cutout inside selection, show brush outside selection.
+            for (i = 0; i < baseKeys.length; i++) {
+                var k = baseKeys[i];
+                if (brushMap[k]) continue;
+                var bp = baseTileMap[k];
+                if (bp) out.push({ x: bp.x * TILE_SIZE, y: bp.y * TILE_SIZE });
+            }
+            for (i = 0; i < brushList.length; i++) {
+                if (!baseTileMap[brushList[i].key]) {
+                    out.push({ x: brushList[i].x * TILE_SIZE, y: brushList[i].y * TILE_SIZE });
+                }
+            }
+        } else {
+            // Union: show existing selection plus live brush preview.
+            for (i = 0; i < baseKeys.length; i++) {
+                var sk = baseKeys[i];
+                var sp = baseTileMap[sk];
+                if (sp) out.push({ x: sp.x * TILE_SIZE, y: sp.y * TILE_SIZE });
+            }
+            for (i = 0; i < brushList.length; i++) {
+                if (!baseTileMap[brushList[i].key]) {
+                    out.push({ x: brushList[i].x * TILE_SIZE, y: brushList[i].y * TILE_SIZE });
+                }
+            }
+        }
+        ui.tileSelection.range = null;
+        ui.tileSelection.tiles = out;
+        return hKey;
+    } catch (_errH) {
+        return lastHoverKey;
+    }
+}
 var riverErasedTileSetV09155 = {};
 var riverErasedTileCountV09155 = 0;
 var riverErasedVersionV09155 = 0;
@@ -927,8 +1040,13 @@ function buildUserSettingsPayload(){
         waterfallNaturalizeMode:waterfallNaturalizeMode,
         waterfallColour:WATERFALL_WALL_PRIMARY_COLOUR,
         eraserSize:riverEraserSizeV09155,
+        eraserLength:riverEraserLengthV09213,
+        eraserLinked:!!riverEraserLinkedV09213,
+        eraserShape:riverEraserShapeV09213,
         tfBrushWidth:tfBrushWidthV09175,
         tfBrushLength:tfBrushLengthV09175,
+        tfBrushLinked:!!tfBrushLinkedV09213,
+        tfBrushShape:tfBrushShapeV09213,
         tfSlopeRatio:tfSlopeRatioV09175,
         tfBaseSlopeRatio:tfBaseSlopeRatioV09179,
         tfSlopeCurve:tfSlopeCurveV09181,
@@ -949,6 +1067,8 @@ function buildUserSettingsPayload(){
         tfSingleStyleId:tfSingleStyleIdV09187,
         spBrushWidth:typeof spBrushWidthV09191==="number"?spBrushWidthV09191:3,
         spBrushLength:typeof spBrushLengthV09191==="number"?spBrushLengthV09191:3,
+        spBrushLinked:typeof spBrushLinkedV09213==="boolean"?!!spBrushLinkedV09213:true,
+        spBrushShape:typeof spBrushShapeV09213==="string"?spBrushShapeV09213:"square",
         spStyleId:typeof spStyleIdV09191==="string"?spStyleIdV09191:"forest",
         spPaintSurfaceEnabled:typeof spPaintSurfaceEnabledV09191==="boolean"?!!spPaintSurfaceEnabledV09191:true,
         spSkipSteep:typeof spSkipSteepV09191==="boolean"?!!spSkipSteepV09191:true,
@@ -1035,9 +1155,34 @@ function setWaterfallWallColour(colour){
 function setRiverEraserSizeV09155(size){
     var next=clamp(Math.round(Number(size)||RIVER_ERASER_MIN_SIZE_V09155),
         RIVER_ERASER_MIN_SIZE_V09155,RIVER_ERASER_MAX_SIZE_V09155);
-    if(riverEraserSizeV09155===next)return;
+    if(riverEraserSizeV09155===next&&riverEraserLengthV09213===next)return;
     riverEraserSizeV09155=next;
+    riverEraserLengthV09213=next;
     statusText="Eraser size set to "+next+"x"+next+".";
+    maybeAutoSaveUserSettings();
+    refreshWindow();
+}
+function stepRiverEraserSizeV09213(axis, delta){
+    var stepped=riverStepLinkedBrushV09213(
+        riverEraserSizeV09155, riverEraserLengthV09213, axis, delta,
+        riverEraserLinkedV09213, RIVER_ERASER_MIN_SIZE_V09155, RIVER_ERASER_MAX_SIZE_V09155
+    );
+    if(!stepped.changed)return;
+    riverEraserSizeV09155=stepped.width;
+    riverEraserLengthV09213=stepped.length;
+    statusText="Eraser size set to "+riverEraserSizeV09155+"x"+riverEraserLengthV09213+" ("+(riverEraserShapeV09213==="round"?"Round":"Square")+").";
+    maybeAutoSaveUserSettings();
+    refreshWindow();
+}
+function setRiverEraserLinkedV09213(linked){
+    riverEraserLinkedV09213=!!linked;
+    maybeAutoSaveUserSettings();
+    refreshWindow();
+}
+function setRiverEraserShapeV09213(shape){
+    var next=(shape==="round")?"round":"square";
+    if(riverEraserShapeV09213===next)return;
+    riverEraserShapeV09213=next;
     maybeAutoSaveUserSettings();
     refreshWindow();
 }
@@ -1164,13 +1309,21 @@ function loadUserSettings(){
         if(typeof p.autoSaveSettings==="boolean")autoSaveSettings=p.autoSaveSettings;
         if(Number.isInteger(p.eraserSize)&&p.eraserSize>=RIVER_ERASER_MIN_SIZE_V09155&&p.eraserSize<=RIVER_ERASER_MAX_SIZE_V09155){
             riverEraserSizeV09155=p.eraserSize;
+            riverEraserLengthV09213=p.eraserSize;
         }
+        if(Number.isInteger(p.eraserLength)&&p.eraserLength>=RIVER_ERASER_MIN_SIZE_V09155&&p.eraserLength<=RIVER_ERASER_MAX_SIZE_V09155){
+            riverEraserLengthV09213=p.eraserLength;
+        }
+        if(typeof p.eraserLinked==="boolean")riverEraserLinkedV09213=p.eraserLinked;
+        if(p.eraserShape==="square"||p.eraserShape==="round")riverEraserShapeV09213=p.eraserShape;
         if(Number.isInteger(p.tfBrushWidth)&&p.tfBrushWidth>=TF_BRUSH_MIN_SIZE_V09175&&p.tfBrushWidth<=TF_BRUSH_MAX_SIZE_V09175){
             tfBrushWidthV09175=p.tfBrushWidth;
         }
         if(Number.isInteger(p.tfBrushLength)&&p.tfBrushLength>=TF_BRUSH_MIN_SIZE_V09175&&p.tfBrushLength<=TF_BRUSH_MAX_SIZE_V09175){
             tfBrushLengthV09175=p.tfBrushLength;
         }
+        if(typeof p.tfBrushLinked==="boolean")tfBrushLinkedV09213=p.tfBrushLinked;
+        if(p.tfBrushShape==="square"||p.tfBrushShape==="round")tfBrushShapeV09213=p.tfBrushShape;
         if(Number.isInteger(p.tfSlopeRatio)&&p.tfSlopeRatio>=TF_SLOPE_MIN_V09175&&p.tfSlopeRatio<=TF_SLOPE_MAX_V09175){
             tfSlopeRatioV09175=p.tfSlopeRatio;
         }
@@ -1340,6 +1493,12 @@ function loadUserSettings(){
         }
         if(Number.isInteger(p.spBrushLength)&&p.spBrushLength>=TF_BRUSH_MIN_SIZE_V09175&&p.spBrushLength<=TF_BRUSH_MAX_SIZE_V09175&&typeof spBrushLengthV09191!=="undefined"){
             spBrushLengthV09191=p.spBrushLength;
+        }
+        if(typeof p.spBrushLinked==="boolean"&&typeof spBrushLinkedV09213!=="undefined"){
+            spBrushLinkedV09213=p.spBrushLinked;
+        }
+        if((p.spBrushShape==="square"||p.spBrushShape==="round")&&typeof spBrushShapeV09213!=="undefined"){
+            spBrushShapeV09213=p.spBrushShape;
         }
         if(typeof p.spStyleId==="string"&&riverFindStyleByIdV09163(p.spStyleId)&&typeof spStyleIdV09191!=="undefined"){
             spStyleIdV09191=p.spStyleId;
@@ -1662,16 +1821,24 @@ function riverExpandTilesByRadiusV09156(seedTiles, radius) {
     }
     return { tiles: tiles, keySet: visited };
 }
-function riverGetEraserBrushTilesV09155(cx, cy, size) {
-    var s = clamp(Math.round(Number(size) || RIVER_ERASER_MIN_SIZE_V09155),
+function riverGetEraserBrushTilesV09155(cx, cy, sizeX, sizeY, shape) {
+    var w = clamp(Math.round(Number(sizeX) || RIVER_ERASER_MIN_SIZE_V09155),
         RIVER_ERASER_MIN_SIZE_V09155, RIVER_ERASER_MAX_SIZE_V09155);
-    var minOff = -Math.floor((s - 1) / 2);
-    var maxOff = minOff + s - 1;
+    var h = (sizeY === undefined || sizeY === null)
+        ? w
+        : clamp(Math.round(Number(sizeY) || RIVER_ERASER_MIN_SIZE_V09155),
+            RIVER_ERASER_MIN_SIZE_V09155, RIVER_ERASER_MAX_SIZE_V09155);
+    var minOx = -Math.floor((w - 1) / 2), maxOx = minOx + w - 1;
+    var minOy = -Math.floor((h - 1) / 2), maxOy = minOy + h - 1;
+    var bounds = { x0: cx + minOx, x1: cx + maxOx, y0: cy + minOy, y1: cy + maxOy };
+    var useShape = (shape === "round") ? "round" : "square";
     var result = [];
-    for (var dy = minOff; dy <= maxOff; dy++) {
-        for (var dx = minOff; dx <= maxOff; dx++) {
+    for (var dy = minOy; dy <= maxOy; dy++) {
+        for (var dx = minOx; dx <= maxOx; dx++) {
             var tx = cx + dx, ty = cy + dy;
-            if (isInsideMap(tx, ty)) result.push({ x: tx, y: ty });
+            if (!isInsideMap(tx, ty)) continue;
+            if (!riverBrushTileInsideShapeV09213(tx, ty, bounds, useShape)) continue;
+            result.push({ x: tx, y: ty });
         }
     }
     return result;
@@ -14934,17 +15101,37 @@ function refreshWindow() {
         if(undoButton)undoButton.isDisabled=modalLocked||(riverPoints.length===0&&riverSelectionHistoryV09155.length===0)||generationInProgress;
         var clearButton = win.findWidget("clearButton");
         if(clearButton)clearButton.isDisabled=modalLocked||riverPoints.length===0||generationInProgress;
+        var eraserDisabled = modalLocked || riverPoints.length === 0 || generationInProgress;
         var eraseButton = win.findWidget("erasePathButton");
         if(eraseButton){
             eraseButton.isPressed=isErasing;
-            eraseButton.isDisabled=modalLocked||riverPoints.length===0||generationInProgress;
+            eraseButton.isDisabled=eraserDisabled;
         }
         var eraserSizeLabel = win.findWidget("eraserSizeLabel");
-        if(eraserSizeLabel)eraserSizeLabel.isDisabled=modalLocked||generationInProgress;
+        if(eraserSizeLabel)eraserSizeLabel.isDisabled=eraserDisabled;
         var eraserSizeSpinner = win.findWidget("eraserSizeSpinner");
         if(eraserSizeSpinner){
-            eraserSizeSpinner.text=riverEraserSizeV09155+"x"+riverEraserSizeV09155;
-            eraserSizeSpinner.isDisabled=modalLocked||generationInProgress;
+            eraserSizeSpinner.text=String(riverEraserSizeV09155);
+            eraserSizeSpinner.isDisabled=eraserDisabled;
+        }
+        var eraserLengthLabel = win.findWidget("eraserLengthLabel");
+        if(eraserLengthLabel)eraserLengthLabel.isDisabled=eraserDisabled;
+        var eraserLengthSpinner = win.findWidget("eraserLengthSpinner");
+        if(eraserLengthSpinner){
+            eraserLengthSpinner.text=String(riverEraserLengthV09213);
+            eraserLengthSpinner.isDisabled=eraserDisabled;
+        }
+        var eraserLinkCheckbox = win.findWidget("eraserLinkCheckbox");
+        if(eraserLinkCheckbox){
+            eraserLinkCheckbox.isChecked=!!riverEraserLinkedV09213;
+            eraserLinkCheckbox.isDisabled=eraserDisabled;
+        }
+        var eraserShapeLabel = win.findWidget("eraserShapeLabel");
+        if(eraserShapeLabel)eraserShapeLabel.isDisabled=eraserDisabled;
+        var eraserShapeDropdown = win.findWidget("eraserShapeDropdown");
+        if(eraserShapeDropdown){
+            eraserShapeDropdown.selectedIndex=riverEraserShapeV09213==="round"?1:0;
+            eraserShapeDropdown.isDisabled=eraserDisabled;
         }
         var generateButton = win.findWidget("generateButton");
         if(generateButton){
@@ -17589,7 +17776,7 @@ function startEraseToolV09155() {
     activeEraseAddedKeysV09155 = [];
     activeEraseEligibleSetV09155 = null;
     applyPathHighlight();
-    statusText = "Click or drag on riverbed tiles to erase (" + riverEraserSizeV09155 + "x" + riverEraserSizeV09155 + ").";
+    statusText = "Click or drag on riverbed tiles to erase (" + riverEraserSizeV09155 + "x" + riverEraserLengthV09213 + " " + (riverEraserShapeV09213 === "round" ? "Round" : "Square") + ").";
 
     function buildEligibleSet() {
         var eligible = {};
@@ -17600,7 +17787,10 @@ function startEraseToolV09155() {
 
     function applyEraseAtCoords(mapCoords) {
         if (!isValidMapCoords(mapCoords) || !activeEraseEligibleSetV09155) return false;
-        var brush = riverGetEraserBrushTilesV09155(roundTile(mapCoords.x), roundTile(mapCoords.y), riverEraserSizeV09155);
+        var brush = riverGetEraserBrushTilesV09155(
+            roundTile(mapCoords.x), roundTile(mapCoords.y),
+            riverEraserSizeV09155, riverEraserLengthV09213, riverEraserShapeV09213
+        );
         var changed = false;
         for (var i = 0; i < brush.length; i++) {
             var k = brush[i].x + "," + brush[i].y;
@@ -17649,6 +17839,14 @@ function startEraseToolV09155() {
         return added;
     }
 
+    var lastEraseHoverKey = "";
+    function buildBedTileMap() {
+        var bed = getPaintedRiverbedTiles();
+        var m = {};
+        for (var i = 0; i < bed.length; i++) m[bed[i].x + "," + bed[i].y] = bed[i];
+        return m;
+    }
+
     ui.activateTool({
         id: ERASE_TOOL_ID,
         cursor: "cross_hair",
@@ -17656,20 +17854,43 @@ function startEraseToolV09155() {
         onDown: function (e) {
             if (!isErasing || !isValidMapCoords(e.mapCoords)) return;
             eraseDragActive = true;
+            lastEraseHoverKey = "";
             activeEraseAddedKeysV09155 = [];
             activeEraseEligibleSetV09155 = buildEligibleSet();
             lastValidEraseMapCoords = { x: e.mapCoords.x, y: e.mapCoords.y };
-            if (applyEraseAtCoords(e.mapCoords)) {
-                applyPathHighlight();
-            }
+            applyEraseAtCoords(e.mapCoords);
+            lastEraseHoverKey = riverApplyBrushHoverPreviewV09213(
+                roundTile(e.mapCoords.x), roundTile(e.mapCoords.y),
+                riverEraserSizeV09155, riverEraserLengthV09213, riverEraserShapeV09213,
+                "", buildBedTileMap(), "erase"
+            );
         },
         onMove: function (e) {
-            if (!isErasing || !eraseDragActive || !e.isDown || !isValidMapCoords(e.mapCoords)) return;
+            if (!isErasing) return;
+            if (!isValidMapCoords(e.mapCoords)) {
+                if ((!eraseDragActive || !e.isDown) && lastEraseHoverKey !== "") {
+                    lastEraseHoverKey = "";
+                    applyPathHighlight();
+                }
+                return;
+            }
+            if (!eraseDragActive || !e.isDown) {
+                lastEraseHoverKey = riverApplyBrushHoverPreviewV09213(
+                    roundTile(e.mapCoords.x), roundTile(e.mapCoords.y),
+                    riverEraserSizeV09155, riverEraserLengthV09213, riverEraserShapeV09213,
+                    lastEraseHoverKey, buildBedTileMap(), "erase"
+                );
+                return;
+            }
             var changed = lastValidEraseMapCoords
                 ? sampleEraseBetween(lastValidEraseMapCoords, e.mapCoords)
                 : applyEraseAtCoords(e.mapCoords);
             lastValidEraseMapCoords = { x: e.mapCoords.x, y: e.mapCoords.y };
-            if (changed) applyPathHighlight();
+            lastEraseHoverKey = riverApplyBrushHoverPreviewV09213(
+                roundTile(e.mapCoords.x), roundTile(e.mapCoords.y),
+                riverEraserSizeV09155, riverEraserLengthV09213, riverEraserShapeV09213,
+                changed ? "" : lastEraseHoverKey, buildBedTileMap(), "erase"
+            );
         },
         onUp: function (e) {
             if (!isErasing || !eraseDragActive) return;
@@ -21487,10 +21708,15 @@ function applyRiverwalkLayoutV09139(win) {
         ['erasePathButton', 359],
         ['eraserSizeLabel', 363],
         ['eraserSizeSpinner', 362],
-        ['generateButton', 387],
-        ['undoRiverButton', 387],
-        ['autoSaveSettingsCheckbox', 426],
-        ['saveUserSettingsButton', 423]
+        ['eraserLengthLabel', 363],
+        ['eraserLengthSpinner', 362],
+        ['eraserLinkCheckbox', 386],
+        ['eraserShapeLabel', 387],
+        ['eraserShapeDropdown', 385],
+        ['generateButton', 409],
+        ['undoRiverButton', 409],
+        ['autoSaveSettingsCheckbox', 448],
+        ['saveUserSettingsButton', 445]
     ];
     for (var i = 0; i < shifted.length; i++) {
         var w = win.findWidget(shifted[i][0]);
@@ -24014,7 +24240,7 @@ function buildRiverTabWidgets() {
             } },
 
         // Group 4: Build Waterway
-        { type:"groupbox", name:"buildWaterwayGroupBox", x:8, y:277, width:324, height:140, text:"Build Waterway" },
+        { type:"groupbox", name:"buildWaterwayGroupBox", x:8, y:277, width:324, height:162, text:"Build Waterway" },
         { type:"label", name:"drawModeLabel", x:16, y:295, width:64, height:14,
             text:"Draw Mode:" },
         { type:"dropdown", name:"drawModeDropdown", x:82, y:293, width:104, height:15,
@@ -24050,34 +24276,55 @@ function buildRiverTabWidgets() {
             text:"Clear", isDisabled:modalLocked||riverPoints.length===0||generationInProgress,
             tooltip:"Clear the entire selected river path",
             onClick:clearPathWithConfirmV09147 },
-        { type:"button", name:"erasePathButton", x:16, y:359, width:120, height:22,
+        { type:"button", name:"erasePathButton", x:16, y:359, width:96, height:22,
             text:"Erase", isPressed:isErasing, isDisabled:modalLocked||riverPoints.length===0||generationInProgress,
             tooltip:"Erase waterway tiles (shows riverbed while erasing; banks & edges re-wrap automatically)",
             onClick:toggleEraseToolV09155 },
-        { type:"label", name:"eraserSizeLabel", x:146, y:363, width:78, height:14,
-            text:"Eraser Size:", isDisabled:modalLocked||generationInProgress },
-        { type:"spinner", name:"eraserSizeSpinner", x:228, y:362, width:96, height:15,
-            text:riverEraserSizeV09155+"x"+riverEraserSizeV09155,
-            isDisabled:modalLocked||generationInProgress,
-            tooltip:"Eraser brush size in tiles (1x1 to 8x8)",
-            onDecrement:function(){ if(riverEraserSizeV09155>RIVER_ERASER_MIN_SIZE_V09155) setRiverEraserSizeV09155(riverEraserSizeV09155-1); },
-            onIncrement:function(){ if(riverEraserSizeV09155<RIVER_ERASER_MAX_SIZE_V09155) setRiverEraserSizeV09155(riverEraserSizeV09155+1); } },
-        { type:"button", name:"generateButton", x:16, y:387, width:204, height:24,
+        { type:"label", name:"eraserSizeLabel", x:122, y:363, width:16, height:14,
+            text:"X:", isDisabled:modalLocked||riverPoints.length===0||generationInProgress },
+        { type:"spinner", name:"eraserSizeSpinner", x:140, y:362, width:78, height:15,
+            text:String(riverEraserSizeV09155),
+            isDisabled:modalLocked||riverPoints.length===0||generationInProgress,
+            tooltip:"Eraser brush width X in tiles (1 to 64)",
+            onDecrement:function(){ stepRiverEraserSizeV09213("width", -1); },
+            onIncrement:function(){ stepRiverEraserSizeV09213("width", 1); } },
+        { type:"label", name:"eraserLengthLabel", x:228, y:363, width:16, height:14,
+            text:"Y:", isDisabled:modalLocked||riverPoints.length===0||generationInProgress },
+        { type:"spinner", name:"eraserLengthSpinner", x:246, y:362, width:78, height:15,
+            text:String(riverEraserLengthV09213),
+            isDisabled:modalLocked||riverPoints.length===0||generationInProgress,
+            tooltip:"Eraser brush length Y in tiles (1 to 64)",
+            onDecrement:function(){ stepRiverEraserSizeV09213("length", -1); },
+            onIncrement:function(){ stepRiverEraserSizeV09213("length", 1); } },
+        { type:"checkbox", name:"eraserLinkCheckbox", x:122, y:386, width:52, height:15,
+            text:"Link", isChecked:riverEraserLinkedV09213,
+            isDisabled:modalLocked||riverPoints.length===0||generationInProgress,
+            tooltip:"Link Eraser X and Y sizes so changes apply to both",
+            onChange:function(checked){ setRiverEraserLinkedV09213(checked); } },
+        { type:"label", name:"eraserShapeLabel", x:184, y:387, width:42, height:14,
+            text:"Shape:", isDisabled:modalLocked||riverPoints.length===0||generationInProgress },
+        { type:"dropdown", name:"eraserShapeDropdown", x:228, y:385, width:96, height:15,
+            items:BRUSH_SHAPE_LABELS_V09213.slice(),
+            selectedIndex:riverEraserShapeV09213==="round"?1:0,
+            isDisabled:modalLocked||riverPoints.length===0||generationInProgress,
+            tooltip:"Eraser brush shape (Square or Round/Oval)",
+            onChange:function(i){ if(i>=0&&i<BRUSH_SHAPES_V09213.length) setRiverEraserShapeV09213(BRUSH_SHAPES_V09213[i]); } },
+        { type:"button", name:"generateButton", x:16, y:409, width:204, height:24,
             text:"Build River", isDisabled:modalLocked||!riverHasBuildableSelectionV09155()||generationInProgress||riverUndoBusyV09146,
             tooltip:"Build the river terrain, water, banks, and waterfalls",
             onClick:riverBuildWithFeedback },
-        { type:"button", name:"undoRiverButton", x:226, y:387, width:98, height:24,
+        { type:"button", name:"undoRiverButton", x:226, y:409, width:98, height:24,
             text:riverUndoBusyV09146?"Undoing...":"Undo River",
             isDisabled:modalLocked||!riverCanUndoBuildV09146()||generationInProgress||waterfallBuildBusy||waterfallWizardBusy||waterfallWizardStarting||waterfallWizardUndoing||boardwalkWizardBusyV09138,
             tooltip:"Undo a recently built river (terrain, water, waterfalls, paths & trees)",
             onClick:riverHandleUndoRiverButtonV09147 },
 
         // Bottom settings persistence row
-        { type:"checkbox", name:"autoSaveSettingsCheckbox", x:10, y:426, width:200, height:15,
+        { type:"checkbox", name:"autoSaveSettingsCheckbox", x:10, y:448, width:200, height:15,
             text:"Auto-save settings", isChecked:autoSaveSettings, isDisabled:modalLocked,
             tooltip:"Automatically remember your options whenever you change them",
             onChange:function(checked){setAutoSaveSettings(checked);} },
-        { type:"button", name:"saveUserSettingsButton", x:246, y:423, width:86, height:20,
+        { type:"button", name:"saveUserSettingsButton", x:246, y:445, width:86, height:20,
             text:"Save Now",
             isDisabled:modalLocked||autoSaveSettings||generationInProgress||waterfallBuildBusy||waterfallWizardBusy,
             tooltip:"Save current options as your default settings",
@@ -24136,6 +24383,8 @@ var TF_CURVE_EXPONENTS_V09181 = {
 
 var tfBrushWidthV09175 = 3;
 var tfBrushLengthV09175 = 3;
+var tfBrushLinkedV09213 = true;
+var tfBrushShapeV09213 = "square";
 var tfSlopeRatioV09175 = 1;
 var tfBaseSlopeRatioV09179 = 1;
 var tfSlopeCurveV09181 = "linear";
@@ -24545,7 +24794,8 @@ function tfGetSlopeHintV09175(peakRatio, baseRatio, curveId) {
 }
 
 function tfFormatBrushSummaryV09175() {
-    return "Brush: " + tfBrushWidthV09175 + "x" + tfBrushLengthV09175 +
+    var shapeLbl = tfBrushShapeV09213 === "round" ? "Round" : "Square";
+    return "Brush: " + tfBrushWidthV09175 + "x" + tfBrushLengthV09175 + " " + shapeLbl +
         " | Selected: " + tfSelectedTileListV09175.length + " tile(s)";
 }
 
@@ -24602,11 +24852,13 @@ function tfGetBrushBoundsV09175(cx, cy, w, h) {
     return { x0: x0, x1: x1, y0: y0, y1: y1 };
 }
 
-/** Shared rectangular XxY brush stamper covering only tiles outside prevBounds for responsive drags. */
-function tfStampBrushIntoTargetV09191(cx, cy, width, length, mode, prevBounds, targetState, strokeItems) {
+/** Shared rectangular or round/oval XxY brush stamper covering tiles efficiently for drags. */
+function tfStampBrushIntoTargetV09191(cx, cy, width, length, mode, prevBounds, targetState, strokeItems, shape) {
     var b = tfGetBrushBoundsV09175(cx, cy, width, length);
     if (b.x0 > b.x1 || b.y0 > b.y1) return b;
+    var useShape = (shape === "round") ? "round" : "square";
     function visitTile(tx, ty) {
+        if (useShape === "round" && !riverBrushTileInsideShapeV09213(tx, ty, b, "round")) return;
         var k = tx + "," + ty;
         if (mode === "erase") {
             if (targetState.map[k]) {
@@ -24622,7 +24874,7 @@ function tfStampBrushIntoTargetV09191(cx, cy, width, length, mode, prevBounds, t
             strokeItems.push(entry);
         }
     }
-    if (!prevBounds) {
+    if (!prevBounds || useShape === "round") {
         for (var ty = b.y0; ty <= b.y1; ty++) {
             for (var tx = b.x0; tx <= b.x1; tx++) visitTile(tx, ty);
         }
@@ -24652,13 +24904,24 @@ function tfStampBrushIntoTargetV09191(cx, cy, width, length, mode, prevBounds, t
     return b;
 }
 
-/** Stamp rectangular XxY brush over only tiles not covered by prevBounds to keep 64x64 drags responsive. */
+/** Stamp rectangular or round XxY brush over tiles to keep 64x64 drags responsive. */
 function tfStampBrushAtTileV09175(cx, cy, mode, prevBounds, strokeItems) {
     return tfStampBrushIntoTargetV09191(
         cx, cy, tfBrushWidthV09175, tfBrushLengthV09175, mode, prevBounds,
         { map: tfSelectedTileMapV09175, list: tfSelectedTileListV09175, coords: tfUiTileCoordsV09175 },
-        strokeItems
+        strokeItems, tfBrushShapeV09213
     );
+}
+function tfStepBrushSizeV09213(axis, delta) {
+    var stepped = riverStepLinkedBrushV09213(
+        tfBrushWidthV09175, tfBrushLengthV09175, axis, delta,
+        tfBrushLinkedV09213, TF_BRUSH_MIN_SIZE_V09175, TF_BRUSH_MAX_SIZE_V09175
+    );
+    if (!stepped.changed) return;
+    tfBrushWidthV09175 = stepped.width;
+    tfBrushLengthV09175 = stepped.length;
+    maybeAutoSaveUserSettings();
+    refreshWindow();
 }
 
 function tfCancelOwnToolsOnlyV09175() {
@@ -24748,42 +25011,45 @@ function tfStartBrushToolV09175(mode) {
             strokeItems = [];
             prevBounds = null;
             lastCenter = null;
-            if (stampInterpolated(e.mapCoords)) {
-                if (isErase) tfRebuildSelectedTileListV09175();
+            var changed = stampInterpolated(e.mapCoords);
+            if (isErase) {
+                if (changed) tfRebuildSelectedTileListV09175();
+                lastHoverKey = riverApplyBrushHoverPreviewV09213(
+                    roundTile(e.mapCoords.x), roundTile(e.mapCoords.y),
+                    tfBrushWidthV09175, tfBrushLengthV09175, tfBrushShapeV09213,
+                    "", tfSelectedTileMapV09175, "erase"
+                );
+            } else if (changed) {
                 tfApplyTileSelectionV09175();
             }
         },
         onMove: function (e) {
             if (!isValidMapCoords(e.mapCoords)) {
-                if ((!tfBrushDragActiveV09175 || !e.isDown) && !isErase && tfIsSelectingV09175 &&
-                    tfSelectedTileListV09175.length === 0 && lastHoverKey !== "") {
+                if ((!tfBrushDragActiveV09175 || !e.isDown) && (tfIsSelectingV09175 || tfIsErasingV09175) && lastHoverKey !== "") {
                     lastHoverKey = "";
-                    try { ui.tileSelection.range = null; } catch (_errClr) {}
+                    tfApplyTileSelectionV09175();
                 }
                 return;
             }
             if (!tfBrushDragActiveV09175 || !e.isDown) {
-                if (!isErase && tfIsSelectingV09175 && tfSelectedTileListV09175.length === 0) {
-                    var hb = tfGetBrushBoundsV09175(roundTile(e.mapCoords.x), roundTile(e.mapCoords.y),
-                        tfBrushWidthV09175, tfBrushLengthV09175);
-                    if (hb.x0 <= hb.x1 && hb.y0 <= hb.y1) {
-                        var hKey = hb.x0 + "," + hb.y0 + "," + hb.x1 + "," + hb.y1;
-                        if (hKey !== lastHoverKey) {
-                            try {
-                                if (lastHoverKey === "") ui.tileSelection.tiles = [];
-                                ui.tileSelection.range = {
-                                    leftTop: { x: hb.x0 * TILE_SIZE, y: hb.y0 * TILE_SIZE },
-                                    rightBottom: { x: hb.x1 * TILE_SIZE, y: hb.y1 * TILE_SIZE }
-                                };
-                                lastHoverKey = hKey;
-                            } catch (_err) {}
-                        }
-                    }
+                if (tfIsSelectingV09175 || tfIsErasingV09175) {
+                    lastHoverKey = riverApplyBrushHoverPreviewV09213(
+                        roundTile(e.mapCoords.x), roundTile(e.mapCoords.y),
+                        tfBrushWidthV09175, tfBrushLengthV09175, tfBrushShapeV09213,
+                        lastHoverKey, tfSelectedTileMapV09175, isErase ? "erase" : "select"
+                    );
                 }
                 return;
             }
-            if (stampInterpolated(e.mapCoords)) {
-                if (isErase) tfRebuildSelectedTileListV09175();
+            var movedChanged = stampInterpolated(e.mapCoords);
+            if (isErase) {
+                if (movedChanged) tfRebuildSelectedTileListV09175();
+                lastHoverKey = riverApplyBrushHoverPreviewV09213(
+                    roundTile(e.mapCoords.x), roundTile(e.mapCoords.y),
+                    tfBrushWidthV09175, tfBrushLengthV09175, tfBrushShapeV09213,
+                    movedChanged ? "" : lastHoverKey, tfSelectedTileMapV09175, "erase"
+                );
+            } else if (movedChanged) {
                 tfApplyTileSelectionV09175();
             }
         },
@@ -26825,6 +27091,16 @@ function tfRefreshWindowWidgetsV09175(win, modalLocked) {
         lSpn.text = String(tfBrushLengthV09175);
         lSpn.isDisabled = modalLocked;
     }
+    var linkChk = win.findWidget("tfLinkBrushCheckbox");
+    if (linkChk) {
+        linkChk.isChecked = !!tfBrushLinkedV09213;
+        linkChk.isDisabled = modalLocked;
+    }
+    var shapeDrop = win.findWidget("tfBrushShapeDropdown");
+    if (shapeDrop) {
+        shapeDrop.selectedIndex = tfBrushShapeV09213 === "round" ? 1 : 0;
+        shapeDrop.isDisabled = modalLocked;
+    }
     var sumLbl = win.findWidget("tfSelectionSummaryLabel");
     if (sumLbl) sumLbl.text = tfFormatBrushSummaryV09175();
 
@@ -27032,41 +27308,41 @@ function buildTerraformTabWidgetsV09175() {
     return [
         // Group 1: Selection
         { type: "groupbox", x: 8, y: 49, width: 324, height: 84, text: "Selection" },
-        { type: "label", name: "tfWidthLabel", x: 16, y: 67, width: 68, height: 14, text: "Width (X):", isDisabled: modalLocked },
+        { type: "label", name: "tfWidthLabel", x: 16, y: 67, width: 16, height: 14, text: "X:", isDisabled: modalLocked },
         {
-            type: "spinner", name: "tfWidthSpinner", x: 86, y: 65, width: 72, height: 15,
+            type: "spinner", name: "tfWidthSpinner", x: 34, y: 65, width: 60, height: 15,
             text: String(tfBrushWidthV09175), isDisabled: modalLocked,
             tooltip: "Selection brush width X in tiles (1 to 64)",
-            onDecrement: function () {
-                if (tfBrushWidthV09175 > TF_BRUSH_MIN_SIZE_V09175) {
-                    tfBrushWidthV09175--;
-                    maybeAutoSaveUserSettings();
-                    refreshWindow();
-                }
-            },
-            onIncrement: function () {
-                if (tfBrushWidthV09175 < TF_BRUSH_MAX_SIZE_V09175) {
-                    tfBrushWidthV09175++;
-                    maybeAutoSaveUserSettings();
-                    refreshWindow();
-                }
-            }
+            onDecrement: function () { tfStepBrushSizeV09213("width", -1); },
+            onIncrement: function () { tfStepBrushSizeV09213("width", 1); }
         },
-        { type: "label", name: "tfLengthLabel", x: 170, y: 67, width: 74, height: 14, text: "Length (Y):", isDisabled: modalLocked },
+        { type: "label", name: "tfLengthLabel", x: 100, y: 67, width: 16, height: 14, text: "Y:", isDisabled: modalLocked },
         {
-            type: "spinner", name: "tfLengthSpinner", x: 246, y: 65, width: 76, height: 15,
+            type: "spinner", name: "tfLengthSpinner", x: 118, y: 65, width: 60, height: 15,
             text: String(tfBrushLengthV09175), isDisabled: modalLocked,
             tooltip: "Selection brush length Y in tiles (1 to 64)",
-            onDecrement: function () {
-                if (tfBrushLengthV09175 > TF_BRUSH_MIN_SIZE_V09175) {
-                    tfBrushLengthV09175--;
-                    maybeAutoSaveUserSettings();
-                    refreshWindow();
-                }
-            },
-            onIncrement: function () {
-                if (tfBrushLengthV09175 < TF_BRUSH_MAX_SIZE_V09175) {
-                    tfBrushLengthV09175++;
+            onDecrement: function () { tfStepBrushSizeV09213("length", -1); },
+            onIncrement: function () { tfStepBrushSizeV09213("length", 1); }
+        },
+        {
+            type: "checkbox", name: "tfLinkBrushCheckbox", x: 184, y: 66, width: 46, height: 15,
+            text: "Link", isChecked: tfBrushLinkedV09213, isDisabled: modalLocked,
+            tooltip: "Link X and Y sizes so changes apply to both",
+            onChange: function (checked) {
+                tfBrushLinkedV09213 = !!checked;
+                maybeAutoSaveUserSettings();
+                refreshWindow();
+            }
+        },
+        {
+            type: "dropdown", name: "tfBrushShapeDropdown", x: 234, y: 65, width: 88, height: 15,
+            items: BRUSH_SHAPE_LABELS_V09213.slice(),
+            selectedIndex: tfBrushShapeV09213 === "round" ? 1 : 0,
+            isDisabled: modalLocked,
+            tooltip: "Selection brush shape (Square or Round/Oval)",
+            onChange: function (idx) {
+                if (idx >= 0 && idx < BRUSH_SHAPES_V09213.length) {
+                    tfBrushShapeV09213 = BRUSH_SHAPES_V09213[idx];
                     maybeAutoSaveUserSettings();
                     refreshWindow();
                 }
@@ -27276,6 +27552,8 @@ function buildTerraformTabWidgetsV09175() {
 // --- Scenery Painting Tab (v0.9191) ---
 var spBrushWidthV09191 = 3;
 var spBrushLengthV09191 = 3;
+var spBrushLinkedV09213 = true;
+var spBrushShapeV09213 = "square";
 var spStyleIdV09191 = "forest";
 var spPaintSurfaceEnabledV09191 = true;
 var spSkipSteepV09191 = true;
@@ -27354,11 +27632,13 @@ function spCancelOwnToolsOnlyV09191() {
 
 function spStepBrushSizeV09191(axis, delta) {
     if (spWorkingBusyV09191 || spSceneryConfirmBusyV09191) return;
-    if (axis === "width") {
-        spBrushWidthV09191 = clamp(spBrushWidthV09191 + delta, TF_BRUSH_MIN_SIZE_V09175, TF_BRUSH_MAX_SIZE_V09175);
-    } else {
-        spBrushLengthV09191 = clamp(spBrushLengthV09191 + delta, TF_BRUSH_MIN_SIZE_V09175, TF_BRUSH_MAX_SIZE_V09175);
-    }
+    var stepped = riverStepLinkedBrushV09213(
+        spBrushWidthV09191, spBrushLengthV09191, axis, delta,
+        spBrushLinkedV09213, TF_BRUSH_MIN_SIZE_V09175, TF_BRUSH_MAX_SIZE_V09175
+    );
+    if (!stepped.changed) return;
+    spBrushWidthV09191 = stepped.width;
+    spBrushLengthV09191 = stepped.length;
     maybeAutoSaveUserSettings();
     refreshWindow();
 }
@@ -27392,7 +27672,7 @@ function spStartBrushToolV09191(mode) {
         var cx = roundTile(toCoords.x), cy = roundTile(toCoords.y);
         if (!lastCenter) {
             lastCenter = { x: cx, y: cy };
-            prevBounds = tfStampBrushIntoTargetV09191(cx, cy, spBrushWidthV09191, spBrushLengthV09191, mode, null, targetObj, strokeItems);
+            prevBounds = tfStampBrushIntoTargetV09191(cx, cy, spBrushWidthV09191, spBrushLengthV09191, mode, null, targetObj, strokeItems, spBrushShapeV09213);
             return strokeItems.length > 0;
         }
         var dx = cx - lastCenter.x, dy = cy - lastCenter.y;
@@ -27402,7 +27682,7 @@ function spStartBrushToolV09191(mode) {
         for (var s = 1; s <= steps; s++) {
             var sx = Math.round(lastCenter.x + (dx * s) / steps);
             var sy = Math.round(lastCenter.y + (dy * s) / steps);
-            prevBounds = tfStampBrushIntoTargetV09191(sx, sy, spBrushWidthV09191, spBrushLengthV09191, mode, prevBounds, targetObj, strokeItems);
+            prevBounds = tfStampBrushIntoTargetV09191(sx, sy, spBrushWidthV09191, spBrushLengthV09191, mode, prevBounds, targetObj, strokeItems, spBrushShapeV09213);
         }
         lastCenter = { x: cx, y: cy };
         return strokeItems.length > beforeLen;
@@ -27433,42 +27713,45 @@ function spStartBrushToolV09191(mode) {
             strokeItems = [];
             prevBounds = null;
             lastCenter = null;
-            if (stampInterpolated(e.mapCoords)) {
-                if (isErase) spRebuildSelectedTileListV09191();
+            var changed = stampInterpolated(e.mapCoords);
+            if (isErase) {
+                if (changed) spRebuildSelectedTileListV09191();
+                lastHoverKey = riverApplyBrushHoverPreviewV09213(
+                    roundTile(e.mapCoords.x), roundTile(e.mapCoords.y),
+                    spBrushWidthV09191, spBrushLengthV09191, spBrushShapeV09213,
+                    "", spSelectedTileMapV09191, "erase"
+                );
+            } else if (changed) {
                 spApplyTileSelectionV09191();
             }
         },
         onMove: function (e) {
             if (!isValidMapCoords(e.mapCoords)) {
-                if ((!spBrushDragActiveV09191 || !e.isDown) && !isErase && spIsSelectingV09191 &&
-                    spSelectedTileListV09191.length === 0 && lastHoverKey !== "") {
+                if ((!spBrushDragActiveV09191 || !e.isDown) && (spIsSelectingV09191 || spIsErasingV09191) && lastHoverKey !== "") {
                     lastHoverKey = "";
-                    try { ui.tileSelection.range = null; } catch (_errClr) {}
+                    spApplyTileSelectionV09191();
                 }
                 return;
             }
             if (!spBrushDragActiveV09191 || !e.isDown) {
-                if (!isErase && spIsSelectingV09191 && spSelectedTileListV09191.length === 0) {
-                    var hb = tfGetBrushBoundsV09175(roundTile(e.mapCoords.x), roundTile(e.mapCoords.y),
-                        spBrushWidthV09191, spBrushLengthV09191);
-                    if (hb.x0 <= hb.x1 && hb.y0 <= hb.y1) {
-                        var hKey = hb.x0 + "," + hb.y0 + "," + hb.x1 + "," + hb.y1;
-                        if (hKey !== lastHoverKey) {
-                            try {
-                                if (lastHoverKey === "") ui.tileSelection.tiles = [];
-                                ui.tileSelection.range = {
-                                    leftTop: { x: hb.x0 * TILE_SIZE, y: hb.y0 * TILE_SIZE },
-                                    rightBottom: { x: hb.x1 * TILE_SIZE, y: hb.y1 * TILE_SIZE }
-                                };
-                                lastHoverKey = hKey;
-                            } catch (_errH) {}
-                        }
-                    }
+                if (spIsSelectingV09191 || spIsErasingV09191) {
+                    lastHoverKey = riverApplyBrushHoverPreviewV09213(
+                        roundTile(e.mapCoords.x), roundTile(e.mapCoords.y),
+                        spBrushWidthV09191, spBrushLengthV09191, spBrushShapeV09213,
+                        lastHoverKey, spSelectedTileMapV09191, isErase ? "erase" : "select"
+                    );
                 }
                 return;
             }
-            if (stampInterpolated(e.mapCoords)) {
-                if (isErase) spRebuildSelectedTileListV09191();
+            var movedChanged = stampInterpolated(e.mapCoords);
+            if (isErase) {
+                if (movedChanged) spRebuildSelectedTileListV09191();
+                lastHoverKey = riverApplyBrushHoverPreviewV09213(
+                    roundTile(e.mapCoords.x), roundTile(e.mapCoords.y),
+                    spBrushWidthV09191, spBrushLengthV09191, spBrushShapeV09213,
+                    movedChanged ? "" : lastHoverKey, spSelectedTileMapV09191, "erase"
+                );
+            } else if (movedChanged) {
                 spApplyTileSelectionV09191();
             }
         },
@@ -27923,9 +28206,14 @@ function spRefreshWindowWidgetsV09191(win, modalLocked) {
     if (wSpn) { wSpn.text = String(spBrushWidthV09191); wSpn.isDisabled = busy; }
     var lSpn = win.findWidget("spLengthSpinner");
     if (lSpn) { lSpn.text = String(spBrushLengthV09191); lSpn.isDisabled = busy; }
+    var spLinkChk = win.findWidget("spLinkBrushCheckbox");
+    if (spLinkChk) { spLinkChk.isChecked = !!spBrushLinkedV09213; spLinkChk.isDisabled = busy; }
+    var spShapeDrop = win.findWidget("spBrushShapeDropdown");
+    if (spShapeDrop) { spShapeDrop.selectedIndex = spBrushShapeV09213 === "round" ? 1 : 0; spShapeDrop.isDisabled = busy; }
     var summaryLbl = win.findWidget("spBrushSummaryLabel");
     if (summaryLbl) {
-        summaryLbl.text = "Brush: " + spBrushWidthV09191 + "x" + spBrushLengthV09191 +
+        summaryLbl.text = "Brush: " + spBrushWidthV09191 + "x" + spBrushLengthV09191 + " " +
+            (spBrushShapeV09213 === "round" ? "Round" : "Square") +
             " | Selected: " + spSelectedTileListV09191.length + " tile(s)";
     }
     var selBtn = win.findWidget("spSelectLandButton");
@@ -27985,25 +28273,51 @@ function buildSceneryPaintTabWidgetsV09191() {
     return [
         // Group 1: Selection
         { type: "groupbox", x: 8, y: 49, width: 324, height: 86, text: "Selection" },
-        { type: "label", x: 16, y: 67, width: 68, height: 14, text: "Width (X):" },
+        { type: "label", x: 16, y: 67, width: 16, height: 14, text: "X:" },
         {
-            type: "spinner", name: "spWidthSpinner", x: 86, y: 65, width: 72, height: 15,
+            type: "spinner", name: "spWidthSpinner", x: 34, y: 65, width: 60, height: 15,
             text: String(spBrushWidthV09191), isDisabled: busy,
             tooltip: "Brush width X in tiles (1-64)",
             onDecrement: function () { spStepBrushSizeV09191("width", -1); },
             onIncrement: function () { spStepBrushSizeV09191("width", 1); }
         },
-        { type: "label", x: 174, y: 67, width: 70, height: 14, text: "Length (Y):" },
+        { type: "label", x: 100, y: 67, width: 16, height: 14, text: "Y:" },
         {
-            type: "spinner", name: "spLengthSpinner", x: 246, y: 65, width: 76, height: 15,
+            type: "spinner", name: "spLengthSpinner", x: 118, y: 65, width: 60, height: 15,
             text: String(spBrushLengthV09191), isDisabled: busy,
             tooltip: "Brush length Y in tiles (1-64)",
             onDecrement: function () { spStepBrushSizeV09191("length", -1); },
             onIncrement: function () { spStepBrushSizeV09191("length", 1); }
         },
         {
+            type: "checkbox", name: "spLinkBrushCheckbox", x: 184, y: 66, width: 46, height: 15,
+            text: "Link", isChecked: spBrushLinkedV09213, isDisabled: busy,
+            tooltip: "Link X and Y sizes so changes apply to both",
+            onChange: function (checked) {
+                spBrushLinkedV09213 = !!checked;
+                maybeAutoSaveUserSettings();
+                refreshWindow();
+            }
+        },
+        {
+            type: "dropdown", name: "spBrushShapeDropdown", x: 234, y: 65, width: 88, height: 15,
+            items: BRUSH_SHAPE_LABELS_V09213.slice(),
+            selectedIndex: spBrushShapeV09213 === "round" ? 1 : 0,
+            isDisabled: busy,
+            tooltip: "Brush shape (Square or Round/Oval)",
+            onChange: function (idx) {
+                if (idx >= 0 && idx < BRUSH_SHAPES_V09213.length) {
+                    spBrushShapeV09213 = BRUSH_SHAPES_V09213[idx];
+                    maybeAutoSaveUserSettings();
+                    refreshWindow();
+                }
+            }
+        },
+        {
             type: "label", name: "spBrushSummaryLabel", x: 16, y: 86, width: 308, height: 14,
-            text: "Brush: " + spBrushWidthV09191 + "x" + spBrushLengthV09191 + " | Selected: " + spSelectedTileListV09191.length + " tile(s)"
+            text: "Brush: " + spBrushWidthV09191 + "x" + spBrushLengthV09191 + " " +
+                (spBrushShapeV09213 === "round" ? "Round" : "Square") +
+                " | Selected: " + spSelectedTileListV09191.length + " tile(s)"
         },
         {
             type: "button", name: "spSelectLandButton", x: 16, y: 103, width: 92, height: 24,
