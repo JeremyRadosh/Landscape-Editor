@@ -1,7 +1,7 @@
-// Landscape Editor — experimental v0.9216 (Fix waterfall overhang trimmer dropping cliff-face tiles that already border existing lower water when a runout row is present).
+// Landscape Editor — experimental v0.9217 (Performance: optimize Terrain Change Elevation drag — lazy wall cache, per-drag invariant cache, numeric grid keys, O(1) slope lookup, status-only onMove update).
 
 var PLUGIN_NAME = "Landscape Editor";
-var PLUGIN_VERSION = "0.9216";
+var PLUGIN_VERSION = "0.9217";
 var WATERFALL_SCENERY_HEIGHT = 32;
 // OpenRCT2 palette colours for secondary popups (distinct from Light Blue [7, 7, 7] main window):
 // All secondary popups use Teal = [9, 9, 9] / [9, 9] (palette index 9: Dark Water / Teal).
@@ -24935,25 +24935,37 @@ var tfPendingSceneryConfirmV09175 = null;
 var tfWorkingBusyV09175 = false;
 var tfStatusTextV09175 = "Select land, then drag up/down with Change Elevation.";
 var tfSlopeTableV09175 = null;
+var tfSlopeExactMapV09217 = null;
+var TF_WALL_DIRS_V09217 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+function tfMakeInt16BufV09217(len, initVal) {
+    var a = typeof Int16Array === "function" ? new Int16Array(len) : new Array(len);
+    for (var i = 0; i < len; i++) a[i] = initVal;
+    return a;
+}
+function tfFillBufV09217(a, val) {
+    for (var i = 0, n = a.length; i < n; i++) a[i] = val;
+}
 
 function tfEnsureSlopeTableV09175() {
     if (tfSlopeTableV09175) return tfSlopeTableV09175;
     var masks = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 23, 27, 29, 30];
     var out = [];
+    var exact = {};
     for (var i = 0; i < masks.length; i++) {
         var sl = masks[i];
+        var d0 = rwbWJCorner(0, sl, 0);
+        var d1 = rwbWJCorner(0, sl, 1);
+        var d2 = rwbWJCorner(0, sl, 2);
+        var d3 = rwbWJCorner(0, sl, 3);
         out.push({
             slope: sl,
             isSteep: (sl & 16) !== 0,
-            deltas: [
-                rwbWJCorner(0, sl, 0),
-                rwbWJCorner(0, sl, 1),
-                rwbWJCorner(0, sl, 2),
-                rwbWJCorner(0, sl, 3)
-            ]
+            deltas: [d0, d1, d2, d3]
         });
+        exact[((d0 >> 1) << 6) | ((d1 >> 1) << 4) | ((d2 >> 1) << 2) | (d3 >> 1)] = sl;
     }
     tfSlopeTableV09175 = out;
+    tfSlopeExactMapV09217 = exact;
     return out;
 }
 
@@ -24970,11 +24982,9 @@ function tfResolveTileProfileFromCornersV09175(corners) {
     if (maxH === minH) return { baseHeight: minH, slope: 0 };
     if (maxH - minH <= 4) {
         var d0 = c0 - minH, d1 = c1 - minH, d2 = c2 - minH, d3 = c3 - minH;
-        for (i = 0; i < table.length; i++) {
-            var e = table[i];
-            if (e.deltas[0] === d0 && e.deltas[1] === d1 && e.deltas[2] === d2 && e.deltas[3] === d3) {
-                return { baseHeight: minH, slope: e.slope };
-            }
+        if (((d0 | d1 | d2 | d3) & 1) === 0 && tfSlopeExactMapV09217) {
+            var exactSl = tfSlopeExactMapV09217[((d0 >> 1) << 6) | ((d1 >> 1) << 4) | ((d2 >> 1) << 2) | (d3 >> 1)];
+            if (exactSl !== undefined) return { baseHeight: minH, slope: exactSl };
         }
     }
     var best = { baseHeight: minH, slope: 0 };
@@ -25150,11 +25160,11 @@ function tfResolveWallBandIndexV09187(tx, ty, bandIdx, baseHeight, slope, neighb
     var effLevel = (baseHeight + slopeSteps) / 2 + tfBandEdgeNoiseLevelsV09185(tx, ty);
     var closestToLower = effLevel <= tfBandLevelsV09185[bandIdx] + 1.0;
     if (!closestToLower && typeof neighborLookup === "function") {
-        var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
         for (var d = 0; d < 4; d++) {
-            var nb = neighborLookup(tx + dirs[d][0], ty + dirs[d][1]);
+            var ntx = tx + TF_WALL_DIRS_V09217[d][0], nty = ty + TF_WALL_DIRS_V09217[d][1];
+            var nb = neighborLookup(ntx, nty);
             if (!nb) continue;
-            var nBand = tfPickBandIndexForTileV09185(tx + dirs[d][0], ty + dirs[d][1], nb.baseHeight, nb.slope || 0);
+            var nBand = tfPickBandIndexForTileV09185(ntx, nty, nb.baseHeight, nb.slope || 0);
             if (nBand > bandIdx) {
                 closestToLower = true;
                 break;
@@ -25626,15 +25636,39 @@ function tfClearSelectionV09175() {
 
 /** Lazy pre-drag snapshot of a tile's original terrain + obstacle classification. */
 function tfGetOrigTileSnapV09175(origMap, tx, ty) {
+    var stride = origMap._strideV09217;
+    if (!stride) {
+        stride = (typeof map !== "undefined" && map && map.size && map.size.x > 0) ? map.size.x : 256;
+        origMap._strideV09217 = stride;
+    }
+    var mapH = origMap._heightV09217;
+    if (!mapH) {
+        mapH = (typeof map !== "undefined" && map && map.size && map.size.y > 0) ? map.size.y : 256;
+        origMap._heightV09217 = mapH;
+    }
+    if (tx < 0 || ty < 0 || tx >= stride || ty >= mapH) return null;
+    var numKey = ty * stride + tx;
+    var byNum = origMap._byNumV09217;
+    if (!byNum) {
+        byNum = new Array(stride * mapH);
+        origMap._byNumV09217 = byNum;
+    }
+    var cached = byNum[numKey];
+    if (cached !== undefined) return cached;
     var k = tx + "," + ty;
-    if (origMap[k] !== undefined) return origMap[k];
+    if (origMap[k] !== undefined) {
+        byNum[numKey] = origMap[k];
+        return origMap[k];
+    }
     if (!isInsideMap(tx, ty)) {
         origMap[k] = null;
+        byNum[numKey] = null;
         return null;
     }
     var tile = (typeof map !== "undefined" && map && typeof map.getTile === "function") ? map.getTile(tx, ty) : null;
     if (!tile || !tile.elements || !tile.elements.length) {
         origMap[k] = null;
+        byNum[numKey] = null;
         return null;
     }
     var surface = null;
@@ -25646,6 +25680,7 @@ function tfGetOrigTileSnapV09175(origMap, tx, ty) {
     }
     if (!surface) {
         origMap[k] = null;
+        byNum[numKey] = null;
         return null;
     }
     var base = surface.baseHeight;
@@ -25653,9 +25688,9 @@ function tfGetOrigTileSnapV09175(origMap, tx, ty) {
     var surfZ = base * TERRAIN_BASE_STEP_Z;
     var slopeH = sl ? ((sl & 16) ? 32 : 16) : 0;
     var maxGroundZ = Math.max(surfZ + slopeH, surface.waterHeight || 0) + 16;
-    var wfWalls = riverGetWaterfallWallIndicesV09166();
     var protectedTile = !riverIsOwnedSurface(surface) || (surface.waterHeight || 0) > 0;
-    if (!protectedTile) {
+    if (!protectedTile && len > 1) {
+        var wfWalls = null;
         for (i = 0; i < len; i++) {
             el = typeof tile.getElement === "function" ? tile.getElement(i) : tile.elements[i];
             if (!el || el.type === "surface") continue;
@@ -25670,6 +25705,9 @@ function tfGetOrigTileSnapV09175(origMap, tx, ty) {
                 break;
             }
             if (el.type === "wall") {
+                if (!wfWalls) {
+                    wfWalls = origMap._wfWallsV09217 || (origMap._wfWallsV09217 = riverGetWaterfallWallIndicesV09166());
+                }
                 var hasBanner = el.bannerIndex !== null && el.bannerIndex !== undefined;
                 if (wfWalls[el.object] || hasBanner) {
                     protectedTile = true;
@@ -25685,6 +25723,7 @@ function tfGetOrigTileSnapV09175(origMap, tx, ty) {
         x: tx,
         y: ty,
         key: k,
+        numKey: numKey,
         surface: surface,
         baseHeight: base,
         clearanceHeight: typeof surface.clearanceHeight === "number" ? surface.clearanceHeight : base,
@@ -25696,11 +25735,14 @@ function tfGetOrigTileSnapV09175(origMap, tx, ty) {
         protectedTile: protectedTile
     };
     origMap[k] = snap;
+    byNum[numKey] = snap;
     return snap;
 }
 
 function tfComputeRaiseBasinFillV09190(origMap, activeList, mapSize) {
-    var bfsDist = {};
+    var stride = mapSize.x + 1;
+    var totalV = stride * (mapSize.y + 1);
+    var bfsDist = tfMakeInt16BufV09217(totalV, -1);
     var patchVerts = [];
     var queue = [];
     var i, ox, oy, t, vx, vy, vk;
@@ -25711,15 +25753,16 @@ function tfComputeRaiseBasinFillV09190(origMap, activeList, mapSize) {
                 vx = t.x + ox;
                 vy = t.y + oy;
                 if (vx < 1 || vy < 1 || vx >= mapSize.x || vy >= mapSize.y) continue;
-                vk = vx + "," + vy;
-                if (bfsDist[vk] !== undefined) continue;
+                vk = vy * stride + vx;
+                if (bfsDist[vk] >= 0) continue;
                 bfsDist[vk] = 0;
-                queue.push({ x: vx, y: vy, k: vk, d: 0 });
-                patchVerts.push(queue[queue.length - 1]);
+                var seedItem = { x: vx, y: vy, k: vk, d: 0 };
+                queue.push(seedItem);
+                patchVerts.push(seedItem);
             }
         }
     }
-    var dirs4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    var dirs4 = TF_WALL_DIRS_V09217;
     var qi = 0;
     while (qi < queue.length) {
         var cur = queue[qi++];
@@ -25727,8 +25770,8 @@ function tfComputeRaiseBasinFillV09190(origMap, activeList, mapSize) {
         for (var d = 0; d < 4; d++) {
             var nx = cur.x + dirs4[d][0], ny = cur.y + dirs4[d][1];
             if (nx < 1 || ny < 1 || nx >= mapSize.x || ny >= mapSize.y) continue;
-            var nk = nx + "," + ny;
-            if (bfsDist[nk] !== undefined) continue;
+            var nk = ny * stride + nx;
+            if (bfsDist[nk] >= 0) continue;
             bfsDist[nk] = cur.d + 1;
             var item = { x: nx, y: ny, k: nk, d: cur.d + 1 };
             queue.push(item);
@@ -25736,9 +25779,9 @@ function tfComputeRaiseBasinFillV09190(origMap, activeList, mapSize) {
         }
     }
     var cornerTileOffsets = [[0, 0, 0], [0, -1, 1], [-1, -1, 2], [-1, 0, 3]];
-    var rawH = {};
-    var spillH = {};
-    var visited = {};
+    var rawH = tfMakeInt16BufV09217(totalV, 0);
+    var spillH = tfMakeInt16BufV09217(totalV, -1);
+    var visited = typeof Uint8Array === "function" ? new Uint8Array(totalV) : tfMakeInt16BufV09217(totalV, 0);
     var buckets = {};
     for (i = 0; i < patchVerts.length; i++) {
         var pv = patchVerts[i];
@@ -25754,7 +25797,7 @@ function tfComputeRaiseBasinFillV09190(origMap, activeList, mapSize) {
         var clamped = clamp(Math.round(maxV / 2) * 2, TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
         rawH[pv.k] = clamped;
         if (pv.d === 3 || pv.x <= 1 || pv.y <= 1 || pv.x >= mapSize.x - 1 || pv.y >= mapSize.y - 1) {
-            visited[pv.k] = true;
+            visited[pv.k] = 1;
             spillH[pv.k] = clamped;
             if (!buckets[clamped]) buckets[clamped] = [];
             buckets[clamped].push(pv);
@@ -25767,9 +25810,9 @@ function tfComputeRaiseBasinFillV09190(origMap, activeList, mapSize) {
             var bvItem = bList[bi];
             for (var nd = 0; nd < 4; nd++) {
                 var vx2 = bvItem.x + dirs4[nd][0], vy2 = bvItem.y + dirs4[nd][1];
-                var vk2 = vx2 + "," + vy2;
-                if (bfsDist[vk2] === undefined || visited[vk2]) continue;
-                visited[vk2] = true;
+                var vk2 = vy2 * stride + vx2;
+                if (bfsDist[vk2] < 0 || visited[vk2]) continue;
+                visited[vk2] = 1;
                 var nh = Math.max(h, rawH[vk2]);
                 spillH[vk2] = nh;
                 if (!buckets[nh]) buckets[nh] = [];
@@ -25781,11 +25824,18 @@ function tfComputeRaiseBasinFillV09190(origMap, activeList, mapSize) {
 }
 
 /** Plan terrain corner grading, top rounded/flat dome, Peak->Base curve blend per ring outward, and ground/wall painting. */
-function tfPlanElevationV09175(selectedList, deltaLevels, peakRatio, baseRatio, topShape, paintStyleIndex, paintEdgeIndex, origMap, curveId) {
+function tfPlanElevationV09175(selectedList, deltaLevels, peakRatio, baseRatio, topShape, paintStyleIndex, paintEdgeIndex, origMap, curveId, dragCache) {
     var result = { changes: [], changeMap: {}, skippedProtected: 0 };
     if (!selectedList || !selectedList.length || !deltaLevels) return result;
     var edgeIdx = typeof paintEdgeIndex === "number" ? paintEdgeIndex : -1;
-    var resolvedBands = tfElevationBandsEnabledV09185 ? tfResolveAllBandsV09185() : null;
+    var resolvedBands = null;
+    if (tfElevationBandsEnabledV09185) {
+        if (dragCache && dragCache.resolvedBands !== undefined) resolvedBands = dragCache.resolvedBands;
+        else {
+            resolvedBands = tfResolveAllBandsV09185();
+            if (dragCache) dragCache.resolvedBands = resolvedBands;
+        }
+    }
 
     var isRaise = deltaLevels > 0;
     var absDelta = Math.abs(deltaLevels);
@@ -25793,61 +25843,98 @@ function tfPlanElevationV09175(selectedList, deltaLevels, peakRatio, baseRatio, 
     var bRatio = clamp(Math.round(Number(baseRatio) || 1), TF_SLOPE_MIN_V09175, TF_SLOPE_MAX_V09175);
     var minRatio = Math.min(pRatio, bRatio);
     var maxRatio = Math.max(pRatio, bRatio);
+    var sameRatio = (pRatio === bRatio);
     var curveExp = tfGetCurveExponentV09181(curveId || "linear");
+    var isLinearCurve = (curveExp === 1);
     var isRounded = topShape !== "flat";
-    var activeMap = {};
-    var activeList = [];
-    var i, pt, snap;
-
-    for (i = 0; i < selectedList.length; i++) {
-        pt = selectedList[i];
-        snap = tfGetOrigTileSnapV09175(origMap, pt.x, pt.y);
-        if (!snap || snap.protectedTile) {
-            result.skippedProtected++;
-            continue;
-        }
-        if (!activeMap[snap.key]) {
-            activeMap[snap.key] = snap;
-            activeList.push(snap);
-        }
-    }
-    if (!activeList.length) return result;
-
-    // Group active tiles into 8-connected components for top-dome bevel classification.
-    var compIdByKey = {};
-    var compInfo = [];
-    var qi, qk;
-    for (i = 0; i < activeList.length; i++) {
-        var root = activeList[i];
-        if (compIdByKey[root.key] !== undefined) continue;
-        var cid = compInfo.length;
-        var queue = [root];
-        compIdByKey[root.key] = cid;
-        for (qi = 0; qi < queue.length; qi++) {
-            var cur = queue[qi];
-            for (var dy = -1; dy <= 1; dy++) {
-                for (var dx = -1; dx <= 1; dx++) {
-                    if (!dx && !dy) continue;
-                    qk = (cur.x + dx) + "," + (cur.y + dy);
-                    if (activeMap[qk] && compIdByKey[qk] === undefined) {
-                        compIdByKey[qk] = cid;
-                        queue.push(activeMap[qk]);
-                    }
-                }
-            }
-        }
-        compInfo.push({ id: cid, maxInCount: 1, maxOrig: -Infinity, filledValues: [], medianBase: 0, flattenBase: false });
-    }
-
+    var mapSize = (typeof map !== "undefined" && map && map.size) ? map.size : { x: 256, y: 256 };
+    var tStride = mapSize.x;
+    var tTotal = tStride * mapSize.y;
+    var vStride = mapSize.x + 1;
+    var vTotal = vStride * (mapSize.y + 1);
     var cornerTileOffsets = [
         [0, 0, 0],
         [0, -1, 1],
         [-1, -1, 2],
         [-1, 0, 3]
     ];
-    var mapSize = (typeof map !== "undefined" && map && map.size) ? map.size : { x: 256, y: 256 };
+    var i, pt, snap;
 
-    function getVertexInfo(vx, vy) {
+    var activeArr, activeList, compIdByNum, compBaseMaxIn, skippedProtected;
+    if (dragCache && dragCache.activeList) {
+        activeArr = dragCache.activeArr;
+        activeList = dragCache.activeList;
+        compIdByNum = dragCache.compIdByNum;
+        compBaseMaxIn = dragCache.compBaseMaxIn;
+        skippedProtected = dragCache.skippedProtected;
+    } else {
+        activeArr = new Array(tTotal);
+        activeList = [];
+        skippedProtected = 0;
+        for (i = 0; i < selectedList.length; i++) {
+            pt = selectedList[i];
+            snap = tfGetOrigTileSnapV09175(origMap, pt.x, pt.y);
+            if (!snap || snap.protectedTile) {
+                skippedProtected++;
+                continue;
+            }
+            if (!activeArr[snap.numKey]) {
+                activeArr[snap.numKey] = snap;
+                activeList.push(snap);
+            }
+        }
+        // Group active tiles into 8-connected components for top-dome bevel classification.
+        compIdByNum = tfMakeInt16BufV09217(tTotal, -1);
+        compBaseMaxIn = [];
+        var qi, qk;
+        for (i = 0; i < activeList.length; i++) {
+            var root = activeList[i];
+            if (compIdByNum[root.numKey] >= 0) continue;
+            var cid = compBaseMaxIn.length;
+            var queue = [root];
+            compIdByNum[root.numKey] = cid;
+            for (qi = 0; qi < queue.length; qi++) {
+                var cur = queue[qi];
+                for (var dy = -1; dy <= 1; dy++) {
+                    var qy = cur.y + dy;
+                    if (qy < 0 || qy >= mapSize.y) continue;
+                    for (var dx = -1; dx <= 1; dx++) {
+                        if (!dx && !dy) continue;
+                        var qx = cur.x + dx;
+                        if (qx < 0 || qx >= tStride) continue;
+                        qk = qy * tStride + qx;
+                        if (activeArr[qk] && compIdByNum[qk] < 0) {
+                            compIdByNum[qk] = cid;
+                            queue.push(activeArr[qk]);
+                        }
+                    }
+                }
+            }
+            compBaseMaxIn.push(1);
+        }
+        if (dragCache) {
+            dragCache.activeArr = activeArr;
+            dragCache.activeList = activeList;
+            dragCache.compIdByNum = compIdByNum;
+            dragCache.compBaseMaxIn = compBaseMaxIn;
+            dragCache.skippedProtected = skippedProtected;
+        }
+    }
+    result.skippedProtected = skippedProtected;
+    if (!activeList.length) return result;
+
+    var compInfo = [];
+    for (i = 0; i < compBaseMaxIn.length; i++) {
+        compInfo.push({ id: i, maxInCount: compBaseMaxIn[i], maxOrig: -Infinity, filledValues: [], medianBase: 0, flattenBase: false });
+    }
+
+    var vertexCache = dragCache
+        ? (isRaise ? (dragCache.vCacheRaise || (dragCache.vCacheRaise = new Array(vTotal))) : (dragCache.vCacheLower || (dragCache.vCacheLower = new Array(vTotal))))
+        : new Array(vTotal);
+    function getCachedVertex(vx, vy) {
+        var vk = vy * vStride + vx;
+        var existing = vertexCache[vk];
+        if (existing) return existing;
         var inCount = 0;
         var cid = -1;
         var origV = isRaise ? -Infinity : Infinity;
@@ -25856,51 +25943,80 @@ function tfPlanElevationV09175(selectedList, deltaLevels, peakRatio, baseRatio, 
             var tx = vx + cornerTileOffsets[ci][0];
             var ty = vy + cornerTileOffsets[ci][1];
             var cornerIdx = cornerTileOffsets[ci][2];
-            var tk = tx + "," + ty;
             var s = tfGetOrigTileSnapV09175(origMap, tx, ty);
             if (s) {
                 var h = s.corners[cornerIdx];
-                if (isRaise) origV = Math.max(origV, h);
-                else origV = Math.min(origV, h);
-                if (activeMap[tk]) {
+                if (isRaise) { if (h > origV) origV = h; }
+                else { if (h < origV) origV = h; }
+                if (activeArr[s.numKey]) {
                     inCount++;
-                    if (cid < 0) cid = compIdByKey[tk];
+                    if (cid < 0) cid = compIdByNum[s.numKey];
                     if (h > activeOrigMax) activeOrigMax = h;
                 }
             }
         }
         if (origV === -Infinity || origV === Infinity) origV = TF_HEIGHT_MIN_V09175;
         if (activeOrigMax === -Infinity) activeOrigMax = origV;
-        return { inCount: inCount, cid: cid, origV: origV, activeOrig: activeOrigMax };
+        var info = { x: vx, y: vy, key: vk, inCount: inCount, cid: cid, origV: origV, activeOrig: activeOrigMax, filledOrig: activeOrigMax };
+        vertexCache[vk] = info;
+        return info;
     }
 
-    var vertexCache = {};
-    function getCachedVertex(vx, vy) {
-        var vk = vx + "," + vy;
-        if (!vertexCache[vk]) {
-            var info = getVertexInfo(vx, vy);
-            info.x = vx;
-            info.y = vy;
-            info.key = vk;
-            vertexCache[vk] = info;
+    // Reuse dense typed scratch buffers per dragCache to avoid GC & hash-map overhead.
+    var vDistMap, tileDistMap, topBevelMap, r0TargetH, vOuterH, vStartH, vInnerH, plannedBaseArr, plannedSlopeArr;
+    if (dragCache && dragCache.vDistMap && dragCache.vDistMap.length === vTotal) {
+        vDistMap = dragCache.vDistMap;
+        tileDistMap = dragCache.tileDistMap;
+        topBevelMap = dragCache.topBevelMap;
+        r0TargetH = dragCache.r0TargetH;
+        vOuterH = dragCache.vOuterH;
+        vStartH = dragCache.vStartH;
+        vInnerH = dragCache.vInnerH;
+        plannedBaseArr = dragCache.plannedBaseArr;
+        plannedSlopeArr = dragCache.plannedSlopeArr;
+    } else {
+        vDistMap = tfMakeInt16BufV09217(vTotal, -1);
+        tileDistMap = tfMakeInt16BufV09217(tTotal, -1);
+        topBevelMap = tfMakeInt16BufV09217(vTotal, 0);
+        r0TargetH = tfMakeInt16BufV09217(vTotal, -1);
+        vOuterH = tfMakeInt16BufV09217(vTotal, -1);
+        vStartH = tfMakeInt16BufV09217(vTotal, -1);
+        vInnerH = tfMakeInt16BufV09217(vTotal, -1);
+        plannedBaseArr = tfMakeInt16BufV09217(tTotal, -1);
+        plannedSlopeArr = typeof Uint8Array === "function" ? new Uint8Array(tTotal) : tfMakeInt16BufV09217(tTotal, 0);
+        if (dragCache) {
+            dragCache.vDistMap = vDistMap;
+            dragCache.tileDistMap = tileDistMap;
+            dragCache.topBevelMap = topBevelMap;
+            dragCache.r0TargetH = r0TargetH;
+            dragCache.vOuterH = vOuterH;
+            dragCache.vStartH = vStartH;
+            dragCache.vInnerH = vInnerH;
+            dragCache.plannedBaseArr = plannedBaseArr;
+            dragCache.plannedSlopeArr = plannedSlopeArr;
         }
-        return vertexCache[vk];
     }
+    tfFillBufV09217(vDistMap, -1);
+    tfFillBufV09217(tileDistMap, -1);
+    tfFillBufV09217(topBevelMap, 0);
+    tfFillBufV09217(r0TargetH, -1);
+    tfFillBufV09217(vOuterH, -1);
+    tfFillBufV09217(vStartH, -1);
+    tfFillBufV09217(vInnerH, -1);
+    tfFillBufV09217(plannedBaseArr, -1);
 
-    var topBevelMap = {};
-    var vDistMap = {};
     var ringVertices = [];
     var r0List = [];
 
     for (i = 0; i < activeList.length; i++) {
         pt = activeList[i];
-        var tCid = compIdByKey[pt.key];
+        var tCid = compIdByNum[pt.numKey];
         for (var oy = 0; oy <= 1; oy++) {
             for (var ox = 0; ox <= 1; ox++) {
                 var vx = pt.x + ox, vy = pt.y + oy;
                 var vi = getCachedVertex(vx, vy);
                 if (vi.cid < 0) vi.cid = tCid;
-                if (vDistMap[vi.key] === undefined) {
+                if (vDistMap[vi.key] < 0) {
                     vDistMap[vi.key] = 0;
                     r0List.push(vi);
                 }
@@ -25911,13 +26027,19 @@ function tfPlanElevationV09175(selectedList, deltaLevels, peakRatio, baseRatio, 
         }
     }
 
-    var spillH = isRaise ? tfComputeRaiseBasinFillV09190(origMap, activeList, mapSize) : {};
+    var spillH;
     if (isRaise) {
+        if (dragCache && dragCache.spillH) spillH = dragCache.spillH;
+        else {
+            spillH = tfComputeRaiseBasinFillV09190(origMap, activeList, mapSize);
+            if (dragCache) dragCache.spillH = spillH;
+        }
         for (i = 0; i < r0List.length; i++) {
             var rv = r0List[i];
             var fOrig = rv.activeOrig;
-            if (typeof spillH[rv.key] === "number" && spillH[rv.key] > fOrig) {
-                fOrig = Math.min(spillH[rv.key], fOrig + absDelta * 2);
+            var spVal = spillH[rv.key];
+            if (spVal >= 0 && spVal > fOrig) {
+                fOrig = Math.min(spVal, fOrig + absDelta * 2);
             }
             rv.filledOrig = fOrig;
             var rComp = compInfo[rv.cid];
@@ -25935,10 +26057,6 @@ function tfPlanElevationV09175(selectedList, deltaLevels, peakRatio, baseRatio, 
             }
         }
     }
-    var r0TargetH = {};
-    var ringOuterH = [{}];
-    var ringStartH = [{}];
-    var ringInnerH = [{}];
     var r0Changed = [];
     for (i = 0; i < r0List.length; i++) {
         var vInfo = r0List[i];
@@ -25961,8 +26079,8 @@ function tfPlanElevationV09175(selectedList, deltaLevels, peakRatio, baseRatio, 
         var targetTop = clamp(baseTopV + stepSigned * 2, TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
         r0TargetH[vInfo.key] = targetTop;
         if (isRaise ? (targetTop > vInfo.activeOrig) : (targetTop < vInfo.activeOrig)) {
-            ringOuterH[0][vInfo.key] = targetTop;
-            ringStartH[0][vInfo.key] = targetTop;
+            vOuterH[vInfo.key] = targetTop;
+            vStartH[vInfo.key] = targetTop;
             r0Changed.push(vInfo);
         }
     }
@@ -25970,16 +26088,18 @@ function tfPlanElevationV09175(selectedList, deltaLevels, peakRatio, baseRatio, 
 
     // Compute per-ring vertex heights outward: only vertices that actually change height continue
     // propagating outward so local edits on top of an existing plateau never spill across distant cliffs.
-    var tileDistMap = {};
     var ringTileLists = [activeList.slice()];
-    for (i = 0; i < activeList.length; i++) tileDistMap[activeList[i].key] = 0;
+    for (i = 0; i < activeList.length; i++) tileDistMap[activeList[i].numKey] = 0;
 
     function addRingTilesAroundVertex(v, distR, outList) {
         for (var toy = -1; toy <= 0; toy++) {
+            var nty = v.y + toy;
+            if (nty < 0 || nty >= mapSize.y) continue;
             for (var tox = -1; tox <= 0; tox++) {
-                var ntx = v.x + tox, nty = v.y + toy;
-                var ntk = ntx + "," + nty;
-                if (tileDistMap[ntk] !== undefined) continue;
+                var ntx = v.x + tox;
+                if (ntx < 0 || ntx >= tStride) continue;
+                var ntk = nty * tStride + ntx;
+                if (tileDistMap[ntk] >= 0) continue;
                 var nSnap = tfGetOrigTileSnapV09175(origMap, ntx, nty);
                 if (!nSnap) continue;
                 tileDistMap[ntk] = distR;
@@ -25994,42 +26114,48 @@ function tfPlanElevationV09175(selectedList, deltaLevels, peakRatio, baseRatio, 
         var prevVerts = ringVertices[r - 1] || [];
         if (!prevVerts.length) break;
         var curTileList = [];
-        var curOuter = {};
-        var curStart = {};
         var curVerts = [];
-        var prevOuter = ringOuterH[r - 1];
-        var prevStart = ringStartH[r - 1];
 
         for (i = 0; i < prevVerts.length; i++) {
             var pv = prevVerts[i];
-            var ph = prevOuter[pv.key];
-            if (typeof ph !== "number") continue;
-            var sH = typeof prevStart[pv.key] === "number" ? prevStart[pv.key] : ph;
+            var ph = vOuterH[pv.key];
+            if (ph < 0) continue;
+            var sH = vStartH[pv.key] >= 0 ? vStartH[pv.key] : ph;
             for (var vdy = -1; vdy <= 1; vdy++) {
+                var nvy = pv.y + vdy;
+                if (nvy < 1 || nvy >= mapSize.y) continue;
                 for (var vdx = -1; vdx <= 1; vdx++) {
                     if (!vdx && !vdy) continue;
-                    var nvx = pv.x + vdx, nvy = pv.y + vdy;
-                    if (nvx < 1 || nvy < 1 || nvx >= mapSize.x || nvy >= mapSize.y) continue;
-                    var nvk = nvx + "," + nvy;
-                    if (vDistMap[nvk] !== undefined && vDistMap[nvk] < r) continue;
+                    var nvx = pv.x + vdx;
+                    if (nvx < 1 || nvx >= mapSize.x) continue;
+                    var nvk = nvy * vStride + nvx;
+                    var existingVd = vDistMap[nvk];
+                    if (existingVd >= 0 && existingVd < r) continue;
                     var nv = getCachedVertex(nvx, nvy);
-                    var remLevels = Math.max(0, (isRaise ? (ph - nv.origV) : (nv.origV - ph)) / 2);
+                    var remLevels = isRaise ? (ph - nv.origV) : (nv.origV - ph);
                     if (remLevels <= 0) continue;
-                    var totalLevels = Math.max(remLevels, (isRaise ? (sH - nv.origV) : (nv.origV - sH)) / 2);
-                    var t = totalLevels > 0 ? clamp(remLevels / totalLevels, 0, 1) : 1;
-                    var easedT = Math.pow(t, curveExp);
-                    var dropLevels = clamp(Math.round(bRatio + (pRatio - bRatio) * easedT), minRatio, maxRatio);
+                    var dropLevels;
+                    if (sameRatio) {
+                        dropLevels = bRatio;
+                    } else {
+                        var remL = remLevels * 0.5;
+                        var totalLevels = Math.max(remL, (isRaise ? (sH - nv.origV) : (nv.origV - sH)) * 0.5);
+                        var t = totalLevels > 0 ? clamp(remL / totalLevels, 0, 1) : 1;
+                        var easedT = isLinearCurve ? t : Math.pow(t, curveExp);
+                        dropLevels = clamp(Math.round(bRatio + (pRatio - bRatio) * easedT), minRatio, maxRatio);
+                    }
                     var cand = isRaise
                         ? clamp(Math.max(nv.origV, ph - dropLevels * 2), TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175)
                         : clamp(Math.min(nv.origV, ph + dropLevels * 2), TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
                     if (!(isRaise ? (cand > nv.origV) : (cand < nv.origV))) continue;
-                    if (vDistMap[nvk] === undefined) {
+                    if (existingVd < 0) {
                         vDistMap[nvk] = r;
                         curVerts.push(nv);
                     }
-                    if (curOuter[nvk] === undefined || (isRaise ? (cand > curOuter[nvk]) : (cand < curOuter[nvk]))) {
-                        curOuter[nvk] = cand;
-                        curStart[nvk] = sH;
+                    var prevCand = vOuterH[nvk];
+                    if (prevCand < 0 || (isRaise ? (cand > prevCand) : (cand < prevCand))) {
+                        vOuterH[nvk] = cand;
+                        vStartH[nvk] = sH;
                     }
                 }
             }
@@ -26037,81 +26163,79 @@ function tfPlanElevationV09175(selectedList, deltaLevels, peakRatio, baseRatio, 
 
         // Inner corner height for ring r: at most 1 step above its adjacent ring-r outer corners,
         // including unchanged neighboring ground/plateau corners outside ring r-1.
-        var curInner = {};
         for (i = 0; i < prevVerts.length; i++) {
             var iv = prevVerts[i];
-            var ihPrev = prevOuter[iv.key];
-            if (typeof ihPrev !== "number") continue;
+            var ihPrev = vOuterH[iv.key];
+            if (ihPrev < 0) continue;
             var hasActiveDelta = isRaise ? (ihPrev > iv.origV) : (ihPrev < iv.origV);
             if (!hasActiveDelta) continue;
             var adjOuter = isRaise ? -Infinity : Infinity;
             for (var ady = -1; ady <= 1; ady++) {
+                var avy = iv.y + ady;
+                if (avy < 1 || avy >= mapSize.y) continue;
                 for (var adx = -1; adx <= 1; adx++) {
                     if (!adx && !ady) continue;
-                    var avx = iv.x + adx, avy = iv.y + ady;
-                    if (avx < 1 || avy < 1 || avx >= mapSize.x || avy >= mapSize.y) continue;
-                    var avk = avx + "," + avy;
+                    var avx = iv.x + adx;
+                    if (avx < 1 || avx >= mapSize.x) continue;
+                    var avk = avy * vStride + avx;
                     var existingDist = vDistMap[avk];
-                    if (existingDist !== undefined && existingDist < r) continue;
-                    var outerH = typeof curOuter[avk] === "number"
-                        ? curOuter[avk]
+                    if (existingDist >= 0 && existingDist < r) continue;
+                    var outerH = (existingDist === r && vOuterH[avk] >= 0)
+                        ? vOuterH[avk]
                         : getCachedVertex(avx, avy).origV;
-                    if (isRaise) adjOuter = Math.max(adjOuter, outerH);
-                    else adjOuter = Math.min(adjOuter, outerH);
+                    if (isRaise) { if (outerH > adjOuter) adjOuter = outerH; }
+                    else { if (outerH < adjOuter) adjOuter = outerH; }
                 }
             }
             if (adjOuter === -Infinity || adjOuter === Infinity) adjOuter = iv.origV;
-            curInner[iv.key] = isRaise
+            vInnerH[iv.key] = isRaise
                 ? Math.max(iv.origV, Math.min(ihPrev, adjOuter + 2))
                 : Math.min(iv.origV, Math.max(ihPrev, adjOuter - 2));
         }
 
         for (i = 0; i < prevVerts.length; i++) addRingTilesAroundVertex(prevVerts[i], r, curTileList);
 
-        ringOuterH.push(curOuter);
-        ringStartH.push(curStart);
-        ringInnerH.push(curInner);
         ringVertices.push(curVerts);
         ringTileLists.push(curTileList);
         if (!curVerts.length) break;
     }
 
     // Emit changes for core active tiles first, then outer rings r = 1..ringTileLists.length-1
-    var plannedHeightMap = {};
     var plannedList = [];
+    var targetCornersBuf = [0, 0, 0, 0];
     function emitTile(tileSnap, distR) {
         if (!tileSnap || tileSnap.protectedTile) return;
-        var vCoords = [
-            [tileSnap.x, tileSnap.y],
-            [tileSnap.x, tileSnap.y + 1],
-            [tileSnap.x + 1, tileSnap.y + 1],
-            [tileSnap.x + 1, tileSnap.y]
-        ];
-        var targetCorners = [];
+        var tx0 = tileSnap.x, ty0 = tileSnap.y;
+        var vk0 = ty0 * vStride + tx0;
+        var vk1 = vk0 + vStride;
+        var vk2 = vk1 + 1;
+        var vk3 = vk0 + 1;
+        var origCorners = tileSnap.corners;
+        var vks0 = vk0, vks1 = vk1, vks2 = vk2, vks3 = vk3;
         for (var ci2 = 0; ci2 < 4; ci2++) {
-            var vk2 = vCoords[ci2][0] + "," + vCoords[ci2][1];
-            var vh;
+            var vk2c = ci2 === 0 ? vks0 : ci2 === 1 ? vks1 : ci2 === 2 ? vks2 : vks3;
+            var vh = -1;
             if (distR === 0) {
                 if (isRaise) {
-                    vh = typeof r0TargetH[vk2] === "number" ? r0TargetH[vk2] : tileSnap.corners[ci2];
+                    vh = r0TargetH[vk2c];
                 } else {
-                    var bv = typeof topBevelMap[vk2] === "number" ? topBevelMap[vk2] : 0;
-                    vh = clamp(tileSnap.corners[ci2] + (deltaLevels + bv) * 2, TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
+                    vh = clamp(origCorners[ci2] + (deltaLevels + topBevelMap[vk2c]) * 2, TF_HEIGHT_MIN_V09175, TF_HEIGHT_MAX_V09175);
                 }
             } else {
-                var vd = vDistMap[vk2];
-                vh = (vd === distR) ? ringOuterH[distR][vk2] : ringInnerH[distR][vk2];
+                var vd = vDistMap[vk2c];
+                vh = (vd === distR) ? vOuterH[vk2c] : vInnerH[vk2c];
             }
-            if (typeof vh === "number") {
-                targetCorners.push(isRaise ? Math.max(tileSnap.corners[ci2], vh) : Math.min(tileSnap.corners[ci2], vh));
+            if (vh >= 0) {
+                targetCornersBuf[ci2] = isRaise ? Math.max(origCorners[ci2], vh) : Math.min(origCorners[ci2], vh);
             } else {
-                targetCorners.push(tileSnap.corners[ci2]);
+                targetCornersBuf[ci2] = origCorners[ci2];
             }
         }
-        var prof = tfResolveTileProfileFromCornersV09175(targetCorners);
+        var prof = tfResolveTileProfileFromCornersV09175(targetCornersBuf);
         var heightChanged = prof.baseHeight !== tileSnap.baseHeight || prof.slope !== tileSnap.slope;
         var paintThisTile = distR === 0 || heightChanged;
-        plannedHeightMap[tileSnap.key] = { baseHeight: prof.baseHeight, slope: prof.slope };
+        plannedBaseArr[tileSnap.numKey] = prof.baseHeight;
+        plannedSlopeArr[tileSnap.numKey] = prof.slope;
         plannedList.push({ tileSnap: tileSnap, prof: prof, heightChanged: heightChanged, paintThisTile: paintThisTile });
     }
 
@@ -26120,9 +26244,17 @@ function tfPlanElevationV09175(selectedList, deltaLevels, peakRatio, baseRatio, 
         for (i = 0; i < rList.length; i++) emitTile(rList[i], ri);
     }
 
+    var nbScratch = { baseHeight: 0, slope: 0 };
     function neighborForPlan(nx, ny) {
-        var nk = nx + "," + ny;
-        if (plannedHeightMap[nk]) return plannedHeightMap[nk];
+        if (nx >= 0 && ny >= 0 && nx < tStride && ny < mapSize.y) {
+            var nk = ny * tStride + nx;
+            var pb = plannedBaseArr[nk];
+            if (pb >= 0) {
+                nbScratch.baseHeight = pb;
+                nbScratch.slope = plannedSlopeArr[nk];
+                return nbScratch;
+            }
+        }
         return tfGetOrigTileSnapV09175(origMap, nx, ny);
     }
 
@@ -27030,6 +27162,7 @@ function tfStartElevateToolV09175() {
                 paintEdgeIndex: wallRes.active ? wallRes.active.index : -1,
                 origMap: {},
                 appliedKeys: {},
+                planCache: {},
                 lastDelta: 0,
                 lastPlan: null
             };
@@ -27056,14 +27189,17 @@ function tfStartElevateToolV09175() {
                     st.paintStyleIndex,
                     st.paintEdgeIndex,
                     st.origMap,
-                    tfSlopeCurveV09181
+                    tfSlopeCurveV09181,
+                    st.planCache
                 );
                 st.lastPlan = plan;
                 tfWritePlannedChangesV09175(st, plan);
                 var signStr = delta > 0 ? ("+" + delta) : String(delta);
                 tfStatusTextV09175 = "Elevating: " + signStr + " level(s) (" + plan.changes.length + " tiles)";
             }
-            refreshWindow();
+            var tfWin = (typeof ui !== "undefined" && ui && typeof ui.getWindow === "function") ? ui.getWindow(WINDOW_CLASS) : null;
+            var tfStLbl = tfWin ? tfWin.findWidget("tfStatusLabel") : null;
+            if (tfStLbl) tfStLbl.text = tfStatusTextV09175;
         },
         onUp: function () {
             if (!tfElevateDragActiveV09175) return;
