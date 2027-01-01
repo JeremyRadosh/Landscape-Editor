@@ -248,7 +248,7 @@ function createHarness(opts) {
     h.win.tabIndex = 1;
     assert.equal(h.win.title, 'Landscape Editor - Terrain');
     assert.equal(h.win.findWidget('terraformTabTitleLabel').text, 'Terrain');
-    assert.equal(h.win.height, 473, 'Bands mode Terraforming tab height must be 473');
+    assert.equal(h.win.height, 501, 'Bands mode Terraforming tab height must be 501');
     function assertVisibleLayoutClean(label, winRef, minY) {
         const visible = winRef.widgets.filter(w => w.isVisible !== false);
         const nonGroups = visible.filter(w => w.type !== 'groupbox');
@@ -324,7 +324,7 @@ function createHarness(opts) {
     // Toggle off Color by Elevation -> both Zones popup (140) and Main tab (431) switch cleanly with zero overlap
     zWin.findWidget('tfZonesBandsCheckbox').onChange(false);
     assert.equal(zWin.height, 140, 'Zones popup single-style Choice A height must be 140');
-    assert.equal(h.win.height, 431, 'Main tab single-style mode height must be 431');
+    assert.equal(h.win.height, 459, 'Main tab single-style mode height must be 459');
     assertVisibleLayoutClean('MainTFSingle', h.win, 43);
     assertVisibleLayoutClean('ZonesSingle', zWin, 18);
 
@@ -1184,7 +1184,7 @@ function createHarness(opts) {
     sel.onUp({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
 
     h.win.findWidget('tfZonesMasterCheckbox').onChange(false);
-    assert.equal(h.win.height, 417, 'Off state compacts window height cleanly to 417');
+    assert.equal(h.win.height, 445, 'Off state compacts window height cleanly to 445');
     assert.equal(h.win.findWidget('tfZoneSummaryGroupBox').text, 'Zone & Style Summary (Off)');
     assert.equal(h.win.findWidget('tfMainZonesOffLabel').isVisible, true);
     assert.equal(h.win.findWidget('tfOpenZonesButton').isDisabled, true, 'Zones & Styles button disabled when Off');
@@ -1203,7 +1203,7 @@ function createHarness(opts) {
 
     // Turn Zones & Styles back ON before Done -> active mountain repaints live; turn OFF again -> restores original colors!
     h.win.findWidget('tfZonesMasterCheckbox').onChange(true);
-    assert.equal(h.win.height, 473);
+    assert.equal(h.win.height, 501);
     assert.equal(h.surf(20, 20).surfaceStyle, 4, 'Re-enabling Zones & Styles repaints Lvl 19 summit live to Rock(4)');
     h.win.findWidget('tfZonesMasterCheckbox').onChange(false);
     assert.equal(h.surf(20, 20).surfaceStyle, 1, 'Turning Off restores pre-sculpt ground texture as-is');
@@ -1225,7 +1225,7 @@ function createHarness(opts) {
     // Disable High (1): Top (>19), [High hidden], Mid (>9), Base (<=9)
     zWin.findWidget('tfZoneBandEnabledChk_1').onChange(false);
     assert.equal(zWin.findWidget('tfZoneBandLevelSpn_1').isDisabled, true, 'Hidden zone controls disable inside popup');
-    assert.equal(h.win.height, 459, '3 active zones compact main tab height cleanly to 459');
+    assert.equal(h.win.height, 487, '3 active zones compact main tab height cleanly to 487');
     assert.equal(h.win.findWidget('tfZoneSummaryGroupBox').text, 'Zones: 3 Active (Crisp)');
     assert.equal(h.win.findWidget('tfMainZoneRowName_1').isVisible, false, 'Hidden High row is omitted from summary box');
     assert.equal(h.win.findWidget('tfMainZoneRowName_2').y, 310, 'Mid row compacts upward cleanly');
@@ -1248,7 +1248,7 @@ function createHarness(opts) {
     // Also hide Mid (2): Base cutoff label updates to <=19 (Top's threshold) and height compacts to 445 (2 active zones)
     h.win.findWidget('tfOpenZonesButton').onClick();
     zWin.findWidget('tfZoneBandEnabledChk_2').onChange(false);
-    assert.equal(h.win.height, 445, '2 active zones compact main tab height cleanly to 445');
+    assert.equal(h.win.height, 473, '2 active zones compact main tab height cleanly to 473');
     assert.equal(h.win.findWidget('tfMainZoneRowLvl_3').text, '<=19', 'Base cutoff updates to lowest active upper threshold');
     assert.equal(h.surf(20, 20).surfaceStyle, 0, 'Hiding Mid too hands Lvl 17 off live to Base (Grass = 0)');
     zWin.findWidget('tfZonesCloseBtn').onClick();
@@ -1526,4 +1526,141 @@ function createHarness(opts) {
     }
 }
 
-console.log('PASS: Terraforming tab (v0.9200) Smooth/Done scope, overlapped mound flattening, divots, zone controls, and softened Edge verified');
+// 19. Linked/unlinked X & Y brush sizing (with offset-preserving hard-stop at 1/64) and Round/Square brush shape (v0.9213)
+{
+    const h = createHarness();
+    h.win.tabIndex = 1;
+
+    // Default: linked, Square, 3x3
+    assert.equal(h.win.findWidget('tfLinkBrushCheckbox').isChecked, true, 'Terrain brush starts linked');
+    assert.equal(h.win.findWidget('tfBrushShapeDropdown').selectedIndex, 0, 'Terrain brush starts Square');
+    assert.equal(h.win.findWidget('tfWidthSpinner').text, '3');
+    assert.equal(h.win.findWidget('tfLengthSpinner').text, '3');
+
+    // Linked increment moves both X and Y
+    h.win.findWidget('tfWidthSpinner').onIncrement();
+    assert.equal(h.win.findWidget('tfWidthSpinner').text, '4');
+    assert.equal(h.win.findWidget('tfLengthSpinner').text, '4');
+
+    // Unlink, adjust X to 7 (7x4), re-link -> retains 7x4 (does NOT snap to 7x7)
+    h.win.findWidget('tfLinkBrushCheckbox').onChange(false);
+    h.win.findWidget('tfWidthSpinner').onIncrement(); // 5
+    h.win.findWidget('tfWidthSpinner').onIncrement(); // 6
+    h.win.findWidget('tfWidthSpinner').onIncrement(); // 7
+    assert.equal(h.win.findWidget('tfWidthSpinner').text, '7');
+    assert.equal(h.win.findWidget('tfLengthSpinner').text, '4');
+    h.win.findWidget('tfLinkBrushCheckbox').onChange(true);
+    assert.equal(h.win.findWidget('tfWidthSpinner').text, '7', 'Re-linking retains X=7');
+    assert.equal(h.win.findWidget('tfLengthSpinner').text, '4', 'Re-linking retains Y=4');
+
+    // Linked decrement stops BOTH once the smaller dimension hits 1 (7x4 -> 6x3 -> 5x2 -> 4x1 -> stays 4x1)
+    h.win.findWidget('tfWidthSpinner').onDecrement();
+    h.win.findWidget('tfWidthSpinner').onDecrement();
+    h.win.findWidget('tfWidthSpinner').onDecrement();
+    assert.equal(h.win.findWidget('tfWidthSpinner').text, '4');
+    assert.equal(h.win.findWidget('tfLengthSpinner').text, '1');
+    h.win.findWidget('tfWidthSpinner').onDecrement();
+    assert.equal(h.win.findWidget('tfWidthSpinner').text, '4', 'X stops moving when linked Y hits 1');
+    assert.equal(h.win.findWidget('tfLengthSpinner').text, '1', 'Y stays at 1');
+
+    // Switch to 5x5 Round brush -> selects 21 tiles (4 outer corners trimmed) and live hover uses tile list
+    h.win.findWidget('tfLinkBrushCheckbox').onChange(false);
+    h.win.findWidget('tfWidthSpinner').onIncrement(); // 5
+    for (let i = 0; i < 4; i++) h.win.findWidget('tfLengthSpinner').onIncrement(); // 5
+    h.win.findWidget('tfLinkBrushCheckbox').onChange(true);
+    h.win.findWidget('tfBrushShapeDropdown').onChange(1); // Round
+    assert.equal(h.win.findWidget('tfBrushShapeDropdown').selectedIndex, 1, 'Terrain brush switches to Round');
+
+    h.win.findWidget('tfSelectLandButton').onClick();
+    const sel = h.getTool();
+    sel.onMove({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    assert.equal(h.ctx.ui.tileSelection.range, null, 'Round hover preview clears rectangular range');
+    assert.equal(h.ctx.ui.tileSelection.tiles.length, 21, '5x5 Round hover preview shows 21 rounded tiles');
+    sel.onDown({ isDown: true, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    sel.onUp({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    assert.equal(h.ctx.tfSelectedTileListV09175.length, 21, '5x5 Round selection stamps 21 tiles');
+
+    // Erase mode hover preview shows live Round eraser shape (XOR cutout inside selection, outline outside)
+    h.win.findWidget('tfEraseLandButton').onClick();
+    const er = h.getTool();
+    er.onMove({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    assert.equal(h.ctx.ui.tileSelection.tiles.length, 0, 'Hovering 5x5 Round eraser directly over identical 5x5 Round selection carves live cutout');
+    er.onMove({ isDown: false, mapCoords: { x: 32 * 32, y: 32 * 32 } });
+    assert.equal(h.ctx.ui.tileSelection.tiles.length, 42, 'Hovering 5x5 Round eraser outside selection shows both 21 selected + 21 eraser shape tiles');
+    // Holding mouse down and dragging the eraser keeps the 21-tile Round eraser shape visible under cursor
+    er.onDown({ isDown: true, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    assert.equal(h.ctx.tfSelectedTileListV09175.length, 0, 'Erasing directly over selection removes all 21 tiles');
+    assert.equal(h.ctx.ui.tileSelection.tiles.length, 21, 'Holding mouse down in Erase mode keeps the 21-tile Round eraser highlight visible');
+    er.onMove({ isDown: true, mapCoords: { x: 22 * 32, y: 22 * 32 } });
+    assert.equal(h.ctx.ui.tileSelection.tiles.length, 21, 'Dragging in Erase mode keeps the 21-tile Round eraser highlight visible');
+    er.onUp({ isDown: false, mapCoords: { x: 22 * 32, y: 22 * 32 } });
+    assert.equal(h.ctx.buildUserSettingsPayload().tfBrushShape, 'round', 'tfBrushShape persisted in settings');
+    assert.equal(h.ctx.buildUserSettingsPayload().tfBrushLinked, true, 'tfBrushLinked persisted in settings');
+
+    // Scenery tab keeps independent Link + Shape state
+    h.win.tabIndex = 2;
+    assert.equal(h.win.findWidget('spLinkBrushCheckbox').isChecked, true, 'Scenery brush starts linked independently');
+    assert.equal(h.win.findWidget('spBrushShapeDropdown').selectedIndex, 0, 'Scenery brush stays Square independently');
+}
+
+// 21. Unapplied Terrain Scenery prompt on Clear and Tab Leave (v0.9218)
+{
+    const h = createHarness({ mapSize: { x: 40, y: 40 } });
+    h.win.tabIndex = 1;
+    h.win.findWidget('tfSelectLandButton').onClick();
+    const sel = h.getTool();
+    sel.onDown({ isDown: true, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    sel.onUp({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    assert(h.ctx.tfSelectedTileListV09175.length > 0, 'Land selected');
+
+    // Before sculpting, Clear does NOT prompt
+    h.win.findWidget('tfClearLandButton').onClick();
+    assert.equal(h.windows.get('rwb-tf-unapplied-scenery'), undefined, 'Clear without sculpting must not prompt');
+    assert.equal(h.ctx.tfSelectedTileListV09175.length, 0, 'Selection cleared directly when unsculpted');
+
+    // Re-select and sculpt +4 levels with Zones & Styles enabled
+    h.win.findWidget('tfSelectLandButton').onClick();
+    const sel2 = h.getTool();
+    sel2.onDown({ isDown: true, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    sel2.onUp({ isDown: false, mapCoords: { x: 20 * 32, y: 20 * 32 } });
+    h.win.findWidget('tfChangeElevationButton').onClick();
+    const elv = h.getTool();
+    elv.onDown({ isDown: true, screenCoords: { x: 100, y: 200 } });
+    elv.onMove({ isDown: true, screenCoords: { x: 100, y: 200 - 4 * 12 } });
+    elv.onUp({ isDown: false, screenCoords: { x: 100, y: 200 - 4 * 12 } });
+    assert.equal(h.ctx.tfHasUnappliedSculptSceneryV09218(), true, 'Sculpted terrain with Zones ON flags unapplied scenery');
+
+    // Clicking Clear opens Teal modal with Apply & Clear / Clear Only / Cancel
+    h.win.findWidget('tfClearLandButton').onClick();
+    let pWin = h.windows.get('rwb-tf-unapplied-scenery');
+    assert(pWin, 'Clear after sculpting opens Apply Terrain Scenery prompt');
+    assert.deepEqual(Array.from(pWin.colours), [9, 9, 9], 'Unapplied scenery prompt uses Teal [9, 9, 9]');
+    pWin.findWidget('tfUnappliedCancelBtn').onClick();
+    assert.equal(h.windows.get('rwb-tf-unapplied-scenery'), undefined, 'Cancel closes prompt');
+    assert(h.ctx.tfSelectedTileListV09175.length > 0, 'Cancel preserves selection');
+
+    // Leaving Terrain tab opens Teal modal with Apply Scenery / Skip; Skip preserves selection
+    h.win.tabIndex = 0;
+    pWin = h.windows.get('rwb-tf-unapplied-scenery');
+    assert(pWin, 'Leaving Terrain tab after sculpting opens Apply Terrain Scenery prompt');
+    pWin.findWidget('tfUnappliedSkipBtn').onClick();
+    assert(h.ctx.tfSelectedTileListV09175.length > 0, 'Skip on tab leave preserves selection for later');
+
+    // Return to Terrain tab and click Clear -> Apply & Clear applies scenery and clears selection
+    h.win.tabIndex = 1;
+    h.win.findWidget('tfClearLandButton').onClick();
+    pWin = h.windows.get('rwb-tf-unapplied-scenery');
+    assert(pWin, 'Clear opens prompt again while scenery remains unapplied');
+    pWin.findWidget('tfUnappliedApplyBtn').onClick();
+    assert.equal(h.ctx.tfSelectedTileListV09175.length, 0, 'Apply & Clear finishes and clears selection');
+    assert.equal(h.ctx.tfHasUnappliedSculptSceneryV09218(), false, 'Unapplied flag clears after Apply & Clear');
+
+    // Dynamic button text: "Finish & Apply Scenery" when Zones & Styles ON, "Done" when OFF
+    assert.equal(h.win.findWidget('tfDoneButton').text, 'Finish & Apply Scenery', 'Finish button shows Finish & Apply Scenery when Zones ON');
+    h.win.findWidget('tfZonesMasterCheckbox').onChange(false);
+    assert.equal(h.win.findWidget('tfDoneButton').text, 'Done', 'Finish button shows Done when Zones OFF');
+    h.win.findWidget('tfZonesMasterCheckbox').onChange(true);
+    assert.equal(h.win.findWidget('tfDoneButton').text, 'Finish & Apply Scenery', 'Finish button restores Finish & Apply Scenery when Zones ON');
+}
+
+console.log('PASS: Terraforming tab (v0.9218) Smooth/Done scope, overlapped mound flattening, divots, zone controls, softened Edge, linked X/Y brush, Round shape, and unapplied scenery prompt verified');

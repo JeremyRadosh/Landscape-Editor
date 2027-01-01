@@ -153,7 +153,7 @@ function bootPlugin(src, env, sandboxExtras) {
     const riverWin = env.ui.getWindow('river-waterfall-builder');
     assert(riverWin, 'Water Wizard main window should open');
     assert.equal(riverWin.width, 340, 'Main window width should be compact 340px');
-    assert.equal(riverWin.height, 468, 'River tab height should be 468px with header + Bank + Edge + Style layout');
+    assert.equal(riverWin.height, 490, 'River tab height should be 490px with header + Bank + Edge + Style + Eraser layout');
     assert.equal(riverWin.title, 'Landscape Editor - Water Features');
     assert.equal(riverWin.findWidget('riverTabTitleLabel').text, 'Water Features');
     assert.equal(riverWin.findWidget('statusLabel'), null, 'Main window must not render cramped statusLabel widget');
@@ -162,10 +162,12 @@ function bootPlugin(src, env, sandboxExtras) {
         assert.equal(riverWin.widgets.filter(w => w.text === removed).length, 0,
             'End-user UI must not contain: ' + removed);
     }
-    for (const kept of ['Select Path', 'Erase', 'Undo', 'Clear', 'Build River', 'Undo River', 'Auto-save settings', 'Save Now']) {
+    for (const kept of ['Select Path', 'Erase', 'Clear', 'Build River', 'Auto-save settings', 'Save Now']) {
         assert.equal(riverWin.widgets.filter(w => w.text === kept).length, 1,
             'End-user UI must retain: ' + kept);
     }
+    assert.equal(riverWin.widgets.filter(w => w.text === 'Undo').length, 2,
+        'End-user UI must retain both Selection Undo and Build Undo');
     for (const w of riverWin.widgets) {
         assert(w.y >= 43 && w.y + (w.height || 0) <= riverWin.height,
             'Widget must fit inside River tab panel: ' + (w.text || w.name || w.type));
